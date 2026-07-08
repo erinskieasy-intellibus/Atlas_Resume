@@ -17,7 +17,9 @@ import {
   List,
   ListFilter,
   Loader2,
+  type LucideIcon,
   MoreHorizontal,
+  PanelLeft,
   Plus,
   Search,
   Settings,
@@ -77,6 +79,14 @@ interface PipelineStage {
   title: string;
   body: string;
   status: PipelineStageStatus;
+}
+
+interface PaletteCommand {
+  id: string;
+  label: string;
+  hint: string;
+  icon: LucideIcon;
+  run: () => void;
 }
 
 const currencyFormatter = new Intl.NumberFormat("en-US", {
@@ -217,16 +227,16 @@ const ListField = ({
 
 const EmptyState = ({ title, body }: { title: string; body: string }) => (
   <div className="empty-state">
-    <FileText size={24} />
+    <FileText size={20} />
     <strong>{title}</strong>
     <span>{body}</span>
   </div>
 );
 
 const ActivityIcon = ({ status }: { status: ActivityStatus }) => {
-  if (status === "working") return <Loader2 className="spin" size={15} />;
-  if (status === "done") return <CheckCircle2 size={15} />;
-  return <AlertCircle size={15} />;
+  if (status === "working") return <Loader2 className="spin" size={16} />;
+  if (status === "done") return <CheckCircle2 size={16} />;
+  return <AlertCircle size={16} />;
 };
 
 const ActivityNotice = ({ event }: { event: ActivityEvent | null }) => {
@@ -255,9 +265,9 @@ const InlineLoader = ({ label, detail }: { label: string; detail: string }) => (
 );
 
 const PipelineStatusIcon = ({ status }: { status: PipelineStageStatus }) => {
-  if (status === "active") return <Loader2 className="spin" size={15} />;
-  if (status === "done") return <CheckCircle2 size={15} />;
-  if (status === "error") return <AlertCircle size={15} />;
+  if (status === "active") return <Loader2 className="spin" size={16} />;
+  if (status === "done") return <CheckCircle2 size={16} />;
+  if (status === "error") return <AlertCircle size={16} />;
   return <span className="stage-dot" />;
 };
 
@@ -311,17 +321,17 @@ const CandidateDetailPanel = ({
           <span>{candidate.headline || candidate.current_title || extracted?.headline || "Candidate profile"}</span>
         </div>
         <button className="icon-action" type="button" aria-label="Close candidate profile" onClick={onClose}>
-          <X size={15} />
+          <X size={16} />
         </button>
       </div>
 
       <div className="candidate-detail-actions">
         <button type="button" onClick={onOpenResume} disabled={resumeBusy || !candidate.resume_path}>
-          {resumeBusy ? <Loader2 className="spin" size={14} /> : <ExternalLink size={14} />}
+          {resumeBusy ? <Loader2 className="spin" size={16} /> : <ExternalLink size={16} />}
           <span>Open resume</span>
         </button>
         <button type="button" onClick={onDownloadResume} disabled={resumeBusy || !candidate.resume_path}>
-          <Download size={14} />
+          <Download size={16} />
           <span>Download</span>
         </button>
       </div>
@@ -425,6 +435,9 @@ function App() {
   const [searchResults, setSearchResults] = useState<StoredCandidate[]>([]);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [isDragActive, setIsDragActive] = useState(false);
+  const [paletteOpen, setPaletteOpen] = useState(false);
+  const [paletteQuery, setPaletteQuery] = useState("");
+  const [paletteIndex, setPaletteIndex] = useState(0);
   const [fieldConfig, setFieldConfig] = useState<ResumeFieldConfig[]>(DEFAULT_FIELD_CONFIG);
   const [configStatus, setConfigStatus] = useState<AsyncStatus>("idle");
   const [currentActivity, setCurrentActivity] = useState<ActivityEvent | null>(null);
@@ -554,6 +567,56 @@ function App() {
       cancelled = true;
     };
   }, []);
+
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "k") {
+        event.preventDefault();
+        setPaletteOpen((open) => !open);
+      } else if (event.key === "Escape") {
+        setPaletteOpen(false);
+      }
+    };
+
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, []);
+
+  useEffect(() => {
+    if (paletteOpen) {
+      setPaletteQuery("");
+      setPaletteIndex(0);
+    }
+  }, [paletteOpen]);
+
+  const paletteCommands = useMemo<PaletteCommand[]>(
+    () => [
+      { id: "go-intake", label: "Go to Resume Intake", hint: "Navigate", icon: UploadCloud, run: () => setActiveTab("intake") },
+      { id: "go-review", label: "Go to Candidate Review", hint: "Navigate", icon: UserRound, run: () => setActiveTab("review") },
+      { id: "go-search", label: "Go to Semantic Search", hint: "Navigate", icon: Search, run: () => setActiveTab("search") },
+      { id: "go-admin", label: "Go to Admin Console", hint: "Navigate", icon: Settings, run: () => setActiveTab("admin") },
+      { id: "add-resume", label: "Add resume", hint: "Action", icon: Plus, run: () => setActiveTab("intake") },
+      {
+        id: "toggle-sidebar",
+        label: sidebarCollapsed ? "Expand sidebar" : "Collapse sidebar",
+        hint: "Action",
+        icon: PanelLeft,
+        run: () => setSidebarCollapsed((collapsed) => !collapsed)
+      }
+    ],
+    [sidebarCollapsed]
+  );
+
+  const filteredPaletteCommands = useMemo(() => {
+    const query = paletteQuery.trim().toLowerCase();
+    if (!query) return paletteCommands;
+    return paletteCommands.filter((command) => command.label.toLowerCase().includes(query));
+  }, [paletteCommands, paletteQuery]);
+
+  const runPaletteCommand = (command: PaletteCommand) => {
+    setPaletteOpen(false);
+    command.run();
+  };
 
   const handleExtract = async () => {
     if (!uploadFile) {
@@ -749,23 +812,11 @@ function App() {
   return (
     <main className="app-shell">
       <section className={`workspace ${sidebarCollapsed ? "sidebar-collapsed" : ""}`}>
-        {sidebarCollapsed && (
-          <button
-            className="floating-collapse-button"
-            type="button"
-            aria-label="Expand sidebar"
-            onClick={() => setSidebarCollapsed(false)}
-            title="Expand sidebar"
-          >
-            <ChevronRight size={15} />
-          </button>
-        )}
-
         {!sidebarCollapsed && (
           <aside className="sidebar">
             <div className="brand-mark">
               <div className="brand-icon">
-                <Layers3 size={18} />
+                <Layers3 size={16} />
               </div>
               <div className="brand-copy">
                 <strong>Atlas Resumes</strong>
@@ -779,7 +830,7 @@ function App() {
                 onClick={() => setSidebarCollapsed(true)}
                 title="Collapse sidebar"
               >
-                <ChevronLeft size={15} />
+                <ChevronLeft size={16} />
               </button>
             </div>
 
@@ -791,32 +842,32 @@ function App() {
 
             <nav className="nav-stack" aria-label="Primary">
               <button className={activeTab === "intake" ? "active" : ""} onClick={() => setActiveTab("intake")}>
-                <UploadCloud size={18} />
+                <UploadCloud size={16} />
                 <span>Intake</span>
               </button>
               <button className={activeTab === "review" ? "active" : ""} onClick={() => setActiveTab("review")}>
-                <UserRound size={18} />
+                <UserRound size={16} />
                 <span>Review</span>
               </button>
               <button className={activeTab === "search" ? "active" : ""} onClick={() => setActiveTab("search")}>
-                <Search size={18} />
+                <Search size={16} />
                 <span>Search</span>
               </button>
               <div className="nav-divider" />
               <button type="button">
-                <FileText size={18} />
+                <FileText size={16} />
                 <span>Resume Files</span>
               </button>
               <button type="button">
-                <Database size={18} />
+                <Database size={16} />
                 <span>Vector Store</span>
               </button>
               <button type="button">
-                <ShieldCheck size={18} />
+                <ShieldCheck size={16} />
                 <span>API Health</span>
               </button>
               <button className={activeTab === "admin" ? "active" : ""} onClick={() => setActiveTab("admin")}>
-                <Settings size={18} />
+                <Settings size={16} />
                 <span>Admin Console</span>
               </button>
             </nav>
@@ -837,20 +888,33 @@ function App() {
 
         <section className="content">
           <header className="dashboard-header">
-            <button className="scope-switch" type="button">
-              <span>All Candidates</span>
-              <ChevronsUpDown size={15} />
-            </button>
+            <div className="header-left">
+              {sidebarCollapsed && (
+                <button
+                  className="expand-button"
+                  type="button"
+                  aria-label="Expand sidebar"
+                  onClick={() => setSidebarCollapsed(false)}
+                  title="Expand sidebar"
+                >
+                  <ChevronRight size={16} />
+                </button>
+              )}
+              <button className="scope-switch" type="button">
+                <span>All Candidates</span>
+                <ChevronsUpDown size={16} />
+              </button>
+            </div>
             <strong>{tabLabels[activeTab]}</strong>
             <div className={`status-pill status-${statusMessage ? "visible" : "idle"}`}>
-              {isWorking ? <Loader2 className="spin" size={15} /> : <Sparkles size={15} />}
+              {isWorking ? <Loader2 className="spin" size={16} /> : <Sparkles size={16} />}
               <span>{statusMessage || "Ready"}</span>
             </div>
           </header>
 
           <section className="command-bar" aria-label="Workspace actions">
             <label className="global-search">
-              <Search size={19} />
+              <Search size={16} />
               <input
                 value={searchQuery}
                 onChange={(event) => setSearchQuery(event.target.value)}
@@ -865,17 +929,17 @@ function App() {
               />
             </label>
             <button className="toolbar-button" type="button" aria-label="Filter">
-              <ListFilter size={18} />
+              <ListFilter size={16} />
             </button>
             <button className="toolbar-button" type="button" aria-label="Grid view">
-              <Grid2X2 size={18} />
+              <Grid2X2 size={16} />
             </button>
             <button className="toolbar-button active" type="button" aria-label="List view">
-              <List size={18} />
+              <List size={16} />
             </button>
             <button className="new-button" type="button" onClick={() => setActiveTab("intake")}>
               <span>Add Resume</span>
-              <ChevronRight size={17} />
+              <ChevronRight size={16} />
             </button>
           </section>
 
@@ -916,7 +980,7 @@ function App() {
                       handleSelectedFile(event.target.files?.[0] ?? null);
                     }}
                   />
-                  <UploadCloud size={34} />
+                  <UploadCloud size={20} />
                   <strong>{uploadFile ? uploadFile.name : "Drop resume here"}</strong>
                   <span>{uploadFile ? formatBytes(uploadFile.size) : "PDF, DOCX, TXT, or Markdown under 8 MB"}</span>
                   <button className="file-picker-button" type="button" onClick={() => fileInputRef.current?.click()}>
@@ -932,9 +996,9 @@ function App() {
                 )}
 
                 <button className="primary-action" onClick={handleExtract} disabled={extractStatus === "working"}>
-                  {extractStatus === "working" ? <Loader2 className="spin" size={18} /> : <Sparkles size={18} />}
+                  {extractStatus === "working" ? <Loader2 className="spin" size={16} /> : <Sparkles size={16} />}
                   <span>{extractStatus === "working" ? "Extracting" : "Extract candidate profile"}</span>
-                  <ArrowRight size={18} />
+                  <ArrowRight size={16} />
                 </button>
               </div>
 
@@ -1153,7 +1217,7 @@ function App() {
                         })
                       }
                     >
-                      <Plus size={17} />
+                      <Plus size={16} />
                     </button>
                   </div>
                   <div className="editable-list">
@@ -1186,7 +1250,7 @@ function App() {
                             })
                           }
                         >
-                          <Trash2 size={15} />
+                          <Trash2 size={16} />
                         </button>
                       </div>
                     ))}
@@ -1214,7 +1278,7 @@ function App() {
                         })
                       }
                     >
-                      <Plus size={17} />
+                      <Plus size={16} />
                     </button>
                   </div>
                   <div className="editable-list">
@@ -1266,7 +1330,7 @@ function App() {
                 </div>
 
                 <div className="search-box">
-                  <Search size={20} />
+                  <Search size={16} />
                   <input
                     value={searchQuery}
                     onChange={(event) => setSearchQuery(event.target.value)}
@@ -1278,7 +1342,7 @@ function App() {
                     placeholder="Find senior management candidates with operations experience"
                   />
                   <button onClick={handleSearch} disabled={searchStatus === "working"}>
-                    {searchStatus === "working" ? <Loader2 className="spin" size={17} /> : <ChevronRight size={17} />}
+                    {searchStatus === "working" ? <Loader2 className="spin" size={16} /> : <ChevronRight size={16} />}
                     <span>Search</span>
                   </button>
                 </div>
@@ -1350,21 +1414,21 @@ function App() {
                 ) : (
                   <>
                     <div className="metric-row">
-                      <BriefcaseBusiness size={20} />
+                      <BriefcaseBusiness size={16} />
                       <div>
                         <strong>{profile.currentTitle || "Current title"}</strong>
                         <span>Latest reviewed role</span>
                       </div>
                     </div>
                     <div className="metric-row">
-                      <UsersRound size={20} />
+                      <UsersRound size={16} />
                       <div>
                         <strong>{profile.managementScope.peopleManaged || "Scope pending"}</strong>
                         <span>Management footprint</span>
                       </div>
                     </div>
                     <div className="metric-row">
-                      <Sparkles size={20} />
+                      <Sparkles size={16} />
                       <div>
                         <strong>{profile.skills.length} skills</strong>
                         <span>Indexed profile signals</span>
@@ -1435,6 +1499,7 @@ function App() {
                         <input
                           type="checkbox"
                           checked={field.enabled}
+                          aria-label={`${field.label} enabled`}
                           onChange={() => toggleFieldConfig(field.fieldKey, "enabled")}
                         />
                         <span />
@@ -1444,6 +1509,7 @@ function App() {
                           type="checkbox"
                           checked={field.required}
                           disabled={!field.enabled}
+                          aria-label={`${field.label} required`}
                           onChange={() => toggleFieldConfig(field.fieldKey, "required")}
                         />
                         <span />
@@ -1484,6 +1550,68 @@ function App() {
           )}
         </section>
       </section>
+
+      {paletteOpen && (
+        <div className="command-palette-overlay" onClick={() => setPaletteOpen(false)}>
+          <div
+            className="command-palette"
+            role="dialog"
+            aria-modal="true"
+            aria-label="Command palette"
+            onClick={(event) => event.stopPropagation()}
+          >
+            <label className="command-palette-input">
+              <Search size={16} />
+              <input
+                autoFocus
+                value={paletteQuery}
+                onChange={(event) => {
+                  setPaletteQuery(event.target.value);
+                  setPaletteIndex(0);
+                }}
+                onKeyDown={(event) => {
+                  if (event.key === "ArrowDown") {
+                    event.preventDefault();
+                    setPaletteIndex((index) =>
+                      filteredPaletteCommands.length ? (index + 1) % filteredPaletteCommands.length : 0
+                    );
+                  } else if (event.key === "ArrowUp") {
+                    event.preventDefault();
+                    setPaletteIndex((index) =>
+                      filteredPaletteCommands.length
+                        ? (index - 1 + filteredPaletteCommands.length) % filteredPaletteCommands.length
+                        : 0
+                    );
+                  } else if (event.key === "Enter") {
+                    const command = filteredPaletteCommands[paletteIndex];
+                    if (command) runPaletteCommand(command);
+                  }
+                }}
+                placeholder="Type a command..."
+                aria-label="Search commands"
+              />
+              <kbd>Esc</kbd>
+            </label>
+            <ul className="command-palette-list">
+              {filteredPaletteCommands.length === 0 && <li className="command-palette-empty">No matching commands.</li>}
+              {filteredPaletteCommands.map((command, index) => (
+                <li key={command.id}>
+                  <button
+                    type="button"
+                    className={index === paletteIndex ? "active" : ""}
+                    onMouseEnter={() => setPaletteIndex(index)}
+                    onClick={() => runPaletteCommand(command)}
+                  >
+                    <command.icon size={16} />
+                    <span>{command.label}</span>
+                    <small>{command.hint}</small>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </div>
+        </div>
+      )}
     </main>
   );
 }
