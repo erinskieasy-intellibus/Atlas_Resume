@@ -24,6 +24,12 @@ export interface FieldConfigResponse {
   fields: ResumeFieldConfig[];
 }
 
+export interface ResumeUrlResponse {
+  url: string;
+  fileName: string | null;
+  expiresIn: number;
+}
+
 interface ErrorResponseBody {
   error?: unknown;
   details?: unknown;
@@ -151,4 +157,13 @@ export const updateFieldConfig = async (fields: ResumeFieldConfig[]): Promise<Fi
   });
 
   return assertFieldConfigResponse(await readJson<FieldConfigResponse>(response));
+};
+
+export const fetchResumeUrl = async (candidateId: string, download = false): Promise<ResumeUrlResponse> => {
+  const params = new URLSearchParams({
+    candidateId,
+    download: String(download)
+  });
+  const response = await fetch(`/api/resume-url?${params.toString()}`);
+  return readJson<ResumeUrlResponse>(response);
 };

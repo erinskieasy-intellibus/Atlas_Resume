@@ -2,6 +2,7 @@ node_modules
 dist
 .vercel
 .npm-cache
+.claude
 .env
 .env.local
 .DS_Store

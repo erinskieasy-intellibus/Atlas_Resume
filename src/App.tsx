@@ -9,6 +9,8 @@ import {
   ChevronsUpDown,
   Command,
   Database,
+  Download,
+  ExternalLink,
   FileText,
   Grid2X2,
   Layers3,
@@ -24,9 +26,10 @@ import {
   Trash2,
   UploadCloud,
   UserRound,
-  UsersRound
+  UsersRound,
+  X
 } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { type DragEvent, useEffect, useMemo, useRef, useState } from "react";
 import {
   SENIORITY_OPTIONS,
   type CandidateExperience,
@@ -44,7 +47,15 @@ import {
   mergeFieldConfig,
   type ResumeFieldConfig
 } from "../shared/fieldConfig";
-import { ApiError, extractResume, fetchFieldConfig, saveCandidate, searchCandidates, updateFieldConfig } from "./lib/api";
+import {
+  ApiError,
+  extractResume,
+  fetchFieldConfig,
+  fetchResumeUrl,
+  saveCandidate,
+  searchCandidates,
+  updateFieldConfig
+} from "./lib/api";
 
 type AppTab = "intake" | "review" | "search" | "admin";
 type AsyncStatus = "idle" | "working" | "done" | "error";
@@ -76,6 +87,24 @@ const formatBytes = (bytes: number) => {
   if (!bytes) return "0 KB";
   if (bytes < 1024 * 1024) return `${currencyFormatter.format(bytes / 1024)} KB`;
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+};
+
+const acceptedResumeTypes = [
+  "application/pdf",
+  "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+  "text/plain",
+  "text/markdown"
+];
+
+const acceptedResumeExtensions = [".pdf", ".docx", ".txt", ".md"];
+
+const isAllowedResumeFile = (file: File) => {
+  const lowerName = file.name.toLowerCase();
+  return (
+    acceptedResumeTypes.includes(file.type) ||
+    file.type.startsWith("text/") ||
+    acceptedResumeExtensions.some((extension) => lowerName.endsWith(extension))
+  );
 };
 
 const tabLabels: Record<AppTab, string> = {
@@ -252,18 +281,150 @@ const PipelineStages = ({ stages }: { stages: PipelineStage[] }) => (
   </ol>
 );
 
+const CandidateDetailPanel = ({
+  candidate,
+  resumeStatus,
+  onClose,
+  onOpenResume,
+  onDownloadResume
+}: {
+  candidate: StoredCandidate;
+  resumeStatus: AsyncStatus;
+  onClose: () => void;
+  onOpenResume: () => void;
+  onDownloadResume: () => void;
+}) => {
+  const extracted = candidate.extracted_profile;
+  const skills = extracted?.skills?.length ? extracted.skills : candidate.skills ?? [];
+  const experience = extracted?.experience ?? [];
+  const education = extracted?.education ?? candidate.education ?? [];
+  const scope = extracted?.managementScope ?? candidate.management_scope;
+  const industries = extracted?.industries?.length ? extracted.industries : candidate.industries ?? [];
+  const resumeBusy = resumeStatus === "working";
+
+  return (
+    <div className="candidate-detail">
+      <div className="candidate-detail-head">
+        <div className="avatar large">{candidate.full_name.slice(0, 1).toUpperCase()}</div>
+        <div>
+          <strong>{candidate.full_name}</strong>
+          <span>{candidate.headline || candidate.current_title || extracted?.headline || "Candidate profile"}</span>
+        </div>
+        <button className="icon-action" type="button" aria-label="Close candidate profile" onClick={onClose}>
+          <X size={15} />
+        </button>
+      </div>
+
+      <div className="candidate-detail-actions">
+        <button type="button" onClick={onOpenResume} disabled={resumeBusy || !candidate.resume_path}>
+          {resumeBusy ? <Loader2 className="spin" size={14} /> : <ExternalLink size={14} />}
+          <span>Open resume</span>
+        </button>
+        <button type="button" onClick={onDownloadResume} disabled={resumeBusy || !candidate.resume_path}>
+          <Download size={14} />
+          <span>Download</span>
+        </button>
+      </div>
+
+      <div className="detail-section">
+        <span className="eyebrow">Profile</span>
+        <p>{extracted?.summary || candidate.headline || "No profile summary stored yet."}</p>
+      </div>
+
+      <div className="detail-grid">
+        <div>
+          <span>Title</span>
+          <strong>{candidate.current_title || extracted?.currentTitle || "Not specified"}</strong>
+        </div>
+        <div>
+          <span>Experience</span>
+          <strong>{candidate.years_experience ?? extracted?.yearsExperience ?? "Not specified"}</strong>
+        </div>
+        <div>
+          <span>Email</span>
+          <strong>{candidate.email || extracted?.email || "Not specified"}</strong>
+        </div>
+        <div>
+          <span>Phone</span>
+          <strong>{candidate.phone || extracted?.phone || "Not specified"}</strong>
+        </div>
+      </div>
+
+      <div className="chip-row detail-chips">
+        {candidate.seniority && <span>{candidate.seniority}</span>}
+        {candidate.location && <span>{candidate.location}</span>}
+        {industries.slice(0, 4).map((industry) => (
+          <span key={industry}>{industry}</span>
+        ))}
+      </div>
+
+      {scope && (
+        <div className="detail-section">
+          <span className="eyebrow">Management</span>
+          <p>
+            {[scope.peopleManaged, scope.budget, scope.functions?.join(", "), scope.regions?.join(", ")]
+              .filter(Boolean)
+              .join(" / ") || "No management scope stored."}
+          </p>
+        </div>
+      )}
+
+      <div className="detail-section">
+        <span className="eyebrow">Skills</span>
+        <div className="mini-list">
+          {skills.slice(0, 6).map((skill) => (
+            <span key={`${skill.name}-${skill.category}`}>{skill.name}</span>
+          ))}
+          {skills.length === 0 && <span>No skills stored.</span>}
+        </div>
+      </div>
+
+      <div className="detail-section">
+        <span className="eyebrow">Experience</span>
+        <div className="timeline-list">
+          {experience.slice(0, 4).map((role, index) => (
+            <div key={`${role.company}-${role.title}-${index}`}>
+              <strong>{role.title || "Role"}</strong>
+              <span>{[role.company, role.startDate, role.endDate].filter(Boolean).join(" / ")}</span>
+            </div>
+          ))}
+          {experience.length === 0 && <span>No experience stored.</span>}
+        </div>
+      </div>
+
+      <div className="detail-section">
+        <span className="eyebrow">Education</span>
+        <div className="timeline-list">
+          {education.slice(0, 3).map((item, index) => (
+            <div key={`${item.institution}-${item.degree}-${index}`}>
+              <strong>{item.degree || item.field || "Education"}</strong>
+              <span>{[item.institution, item.year].filter(Boolean).join(" / ")}</span>
+            </div>
+          ))}
+          {education.length === 0 && <span>No education stored.</span>}
+        </div>
+      </div>
+    </div>
+  );
+};
+
 function App() {
   const [activeTab, setActiveTab] = useState<AppTab>("intake");
-  const [resumeFile, setResumeFile] = useState<File | null>(null);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const [uploadFile, setUploadFile] = useState<File | null>(null);
+  const [reviewFile, setReviewFile] = useState<File | null>(null);
   const [profile, setProfile] = useState<CandidateProfile>(emptyCandidateProfile);
   const [extractStatus, setExtractStatus] = useState<AsyncStatus>("idle");
   const [saveStatus, setSaveStatus] = useState<AsyncStatus>("idle");
   const [searchStatus, setSearchStatus] = useState<AsyncStatus>("idle");
+  const [resumeUrlStatus, setResumeUrlStatus] = useState<AsyncStatus>("idle");
   const [statusMessage, setStatusMessage] = useState("");
   const [savedCandidate, setSavedCandidate] = useState<StoredCandidate | null>(null);
+  const [selectedCandidate, setSelectedCandidate] = useState<StoredCandidate | null>(null);
   const [searchQuery, setSearchQuery] = useState("Find senior management candidates");
   const [searchResults, setSearchResults] = useState<StoredCandidate[]>([]);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const [isDragActive, setIsDragActive] = useState(false);
   const [fieldConfig, setFieldConfig] = useState<ResumeFieldConfig[]>(DEFAULT_FIELD_CONFIG);
   const [configStatus, setConfigStatus] = useState<AsyncStatus>("idle");
   const [currentActivity, setCurrentActivity] = useState<ActivityEvent | null>(null);
@@ -284,9 +445,14 @@ function App() {
   const enabled = (fieldKey: string) => isFieldEnabled(fieldConfig, fieldKey);
   const activeFieldCount = useMemo(() => fieldConfig.filter((field) => field.enabled).length, [fieldConfig]);
   const isWorking =
-    extractStatus === "working" || saveStatus === "working" || searchStatus === "working" || configStatus === "working";
+    extractStatus === "working" ||
+    saveStatus === "working" ||
+    searchStatus === "working" ||
+    resumeUrlStatus === "working" ||
+    configStatus === "working";
+  const currentResumeName = uploadFile?.name || reviewFile?.name || savedCandidate?.resume_file_name || "";
   const pipelineStages = useMemo<PipelineStage[]>(() => {
-    const hasResume = Boolean(resumeFile);
+    const hasResume = Boolean(uploadFile || reviewFile || savedCandidate);
     const hasProfile = Boolean(profile.fullName || profile.summary || profile.skills.length || profile.experience.length);
     const extractionComplete = extractStatus === "done" || hasProfile || saveStatus === "working" || saveStatus === "done";
     const extractPhase = extractStatus === "error" ? currentActivity?.phase : undefined;
@@ -301,7 +467,7 @@ function App() {
     return [
       {
         title: "Resume received",
-        body: resumeFile ? resumeFile.name : "Waiting for an uploaded PDF, DOCX, TXT, or Markdown file.",
+        body: currentResumeName || "Waiting for an uploaded PDF, DOCX, TXT, or Markdown file.",
         status: hasResume ? "done" : "active"
       },
       {
@@ -330,7 +496,7 @@ function App() {
         status: embeddingError ? "error" : saveStatus === "working" ? "active" : saveStatus === "done" ? "done" : "pending"
       }
     ];
-  }, [currentActivity?.phase, extractStatus, profile, resumeFile, saveStatus]);
+  }, [currentActivity?.phase, currentResumeName, extractStatus, profile, reviewFile, savedCandidate, saveStatus, uploadFile]);
 
   const recordActivity = (
     action: string,
@@ -390,19 +556,25 @@ function App() {
   }, []);
 
   const handleExtract = async () => {
-    if (!resumeFile) {
+    if (!uploadFile) {
       setExtractStatus("error");
       recordActivity("Resume extraction", "error", "Choose a resume file first.");
       return;
     }
 
+    const fileForReview = uploadFile;
     setExtractStatus("working");
     recordActivity("Resume extraction", "working", "Parsing the resume and extracting candidate details with AI.");
 
     try {
-      const result = await extractResume(resumeFile);
+      const result = await extractResume(fileForReview);
       if (result.fieldConfig) {
         setFieldConfig(mergeFieldConfig(result.fieldConfig));
+      }
+      setReviewFile(fileForReview);
+      setUploadFile(null);
+      if (fileInputRef.current) {
+        fileInputRef.current.value = "";
       }
       setProfile(normalizeCandidateProfile(result.profile));
       setExtractStatus("done");
@@ -416,7 +588,7 @@ function App() {
   };
 
   const handleSave = async () => {
-    if (!resumeFile) {
+    if (!reviewFile) {
       setSaveStatus("error");
       recordActivity("Candidate save", "error", "The original resume file is required for Supabase Storage.");
       return;
@@ -426,8 +598,10 @@ function App() {
     recordActivity("Candidate save", "working", "Saving the resume, profile, and vector embedding.");
 
     try {
-      const result = await saveCandidate(resumeFile, profile);
+      const result = await saveCandidate(reviewFile, profile);
       setSavedCandidate(result.candidate);
+      setSelectedCandidate(result.candidate);
+      setReviewFile(null);
       setSaveStatus("done");
       recordActivity("Candidate save", "done", "Candidate saved to Supabase.");
       setActiveTab("search");
@@ -436,6 +610,36 @@ function App() {
       const { message, ...meta } = getErrorActivity(error, "Save failed.");
       recordActivity("Candidate save", "error", message, meta);
     }
+  };
+
+  const handleSelectedFile = (file: File | null) => {
+    if (!file) return;
+
+    if (!isAllowedResumeFile(file)) {
+      setUploadFile(null);
+      setExtractStatus("error");
+      recordActivity("Resume upload", "error", "Upload a PDF, DOCX, TXT, or Markdown resume.");
+      if (fileInputRef.current) {
+        fileInputRef.current.value = "";
+      }
+      return;
+    }
+
+    setUploadFile(file);
+    setReviewFile(null);
+    setSavedCandidate(null);
+    setSelectedCandidate(null);
+    setProfile(emptyCandidateProfile());
+    setExtractStatus("idle");
+    setSaveStatus("idle");
+    setResumeUrlStatus("idle");
+    recordActivity("Resume upload", "done", `${file.name} is ready for extraction.`);
+  };
+
+  const handleDrop = (event: DragEvent<HTMLDivElement>) => {
+    event.preventDefault();
+    setIsDragActive(false);
+    handleSelectedFile(event.dataTransfer.files?.[0] ?? null);
   };
 
   const handleSearch = async () => {
@@ -451,6 +655,7 @@ function App() {
     try {
       const result = await searchCandidates(searchQuery);
       setSearchResults(result.results);
+      setSelectedCandidate(result.results[0] ?? null);
       setSearchStatus("done");
       recordActivity("Candidate search", "done", `${result.results.length} matching candidates returned.`);
     } catch (error) {
@@ -489,6 +694,41 @@ function App() {
       setConfigStatus("error");
       const { message, ...meta } = getErrorActivity(error, "Field settings failed to save.");
       recordActivity("Field config", "error", message, meta);
+    }
+  };
+
+  const handleResumeLink = async (candidate: StoredCandidate, mode: "open" | "download") => {
+    const pendingWindow = mode === "open" ? window.open("", "_blank", "noopener,noreferrer") : null;
+    setResumeUrlStatus("working");
+    recordActivity("Resume file", "working", `Preparing ${mode === "open" ? "resume preview" : "resume download"} link.`);
+
+    try {
+      const result = await fetchResumeUrl(candidate.id, mode === "download");
+      if (mode === "open") {
+        if (pendingWindow) {
+          pendingWindow.location.href = result.url;
+        } else {
+          window.open(result.url, "_blank", "noopener,noreferrer");
+        }
+      } else {
+        const anchor = document.createElement("a");
+        anchor.href = result.url;
+        anchor.download = result.fileName || candidate.resume_file_name || "resume";
+        anchor.rel = "noopener noreferrer";
+        document.body.append(anchor);
+        anchor.click();
+        anchor.remove();
+      }
+
+      setResumeUrlStatus("done");
+      recordActivity("Resume file", "done", "Secure resume link created.");
+    } catch (error) {
+      if (pendingWindow) {
+        pendingWindow.close();
+      }
+      setResumeUrlStatus("error");
+      const { message, ...meta } = getErrorActivity(error, "Resume link failed.");
+      recordActivity("Resume file", "error", message, meta);
     }
   };
 
@@ -590,7 +830,7 @@ function App() {
               <div className="progress-track">
                 <div style={{ width: `${profileCompleteness}%` }} />
               </div>
-              <small>{resumeFile ? resumeFile.name : "No resume selected"}</small>
+              <small>{currentResumeName || "No resume selected"}</small>
             </div>
           </aside>
         )}
@@ -652,22 +892,37 @@ function App() {
                   <FileText size={20} />
                 </div>
 
-                <label className="dropzone">
+                <div
+                  className={`dropzone ${isDragActive ? "dropzone-active" : ""}`}
+                  onDragEnter={(event) => {
+                    event.preventDefault();
+                    setIsDragActive(true);
+                  }}
+                  onDragOver={(event) => {
+                    event.preventDefault();
+                    setIsDragActive(true);
+                  }}
+                  onDragLeave={(event) => {
+                    event.preventDefault();
+                    setIsDragActive(false);
+                  }}
+                  onDrop={handleDrop}
+                >
                   <input
+                    ref={fileInputRef}
                     type="file"
                     accept=".pdf,.docx,.txt,.md,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,text/plain,text/markdown"
                     onChange={(event) => {
-                      const nextFile = event.target.files?.[0] ?? null;
-                      setResumeFile(nextFile);
-                      setSavedCandidate(null);
-                      setExtractStatus("idle");
-                      setStatusMessage(nextFile ? `${nextFile.name} is ready for extraction.` : "");
+                      handleSelectedFile(event.target.files?.[0] ?? null);
                     }}
                   />
                   <UploadCloud size={34} />
-                  <strong>{resumeFile ? resumeFile.name : "Drop in a resume or choose a file"}</strong>
-                  <span>{resumeFile ? formatBytes(resumeFile.size) : "PDF, DOCX, TXT, or Markdown under 8 MB"}</span>
-                </label>
+                  <strong>{uploadFile ? uploadFile.name : "Drop resume here"}</strong>
+                  <span>{uploadFile ? formatBytes(uploadFile.size) : "PDF, DOCX, TXT, or Markdown under 8 MB"}</span>
+                  <button className="file-picker-button" type="button" onClick={() => fileInputRef.current?.click()}>
+                    Choose file
+                  </button>
+                </div>
 
                 {extractStatus === "working" && (
                   <InlineLoader
@@ -1048,7 +1303,12 @@ function App() {
                   )}
 
                   {searchResults.map((candidate) => (
-                    <article className="candidate-result" key={candidate.id}>
+                    <button
+                      className={`candidate-result ${selectedCandidate?.id === candidate.id ? "selected" : ""}`}
+                      key={candidate.id}
+                      type="button"
+                      onClick={() => setSelectedCandidate(candidate)}
+                    >
                       <div className="avatar">{candidate.full_name.slice(0, 1).toUpperCase()}</div>
                       <div className="candidate-body">
                         <div className="candidate-title-row">
@@ -1069,33 +1329,49 @@ function App() {
                           {candidate.industries?.slice(0, 3).map((industry) => <span key={industry}>{industry}</span>)}
                         </div>
                       </div>
-                    </article>
+                    </button>
                   ))}
                 </div>
               </div>
 
               <div className="panel insight-panel">
-                <div className="metric-row">
-                  <BriefcaseBusiness size={20} />
-                  <div>
-                    <strong>{profile.currentTitle || "Current title"}</strong>
-                    <span>Latest reviewed role</span>
-                  </div>
-                </div>
-                <div className="metric-row">
-                  <UsersRound size={20} />
-                  <div>
-                    <strong>{profile.managementScope.peopleManaged || "Scope pending"}</strong>
-                    <span>Management footprint</span>
-                  </div>
-                </div>
-                <div className="metric-row">
-                  <Sparkles size={20} />
-                  <div>
-                    <strong>{profile.skills.length} skills</strong>
-                    <span>Indexed profile signals</span>
-                  </div>
-                </div>
+                {selectedCandidate ? (
+                  <CandidateDetailPanel
+                    candidate={selectedCandidate}
+                    resumeStatus={resumeUrlStatus}
+                    onClose={() => setSelectedCandidate(null)}
+                    onOpenResume={() => {
+                      void handleResumeLink(selectedCandidate, "open");
+                    }}
+                    onDownloadResume={() => {
+                      void handleResumeLink(selectedCandidate, "download");
+                    }}
+                  />
+                ) : (
+                  <>
+                    <div className="metric-row">
+                      <BriefcaseBusiness size={20} />
+                      <div>
+                        <strong>{profile.currentTitle || "Current title"}</strong>
+                        <span>Latest reviewed role</span>
+                      </div>
+                    </div>
+                    <div className="metric-row">
+                      <UsersRound size={20} />
+                      <div>
+                        <strong>{profile.managementScope.peopleManaged || "Scope pending"}</strong>
+                        <span>Management footprint</span>
+                      </div>
+                    </div>
+                    <div className="metric-row">
+                      <Sparkles size={20} />
+                      <div>
+                        <strong>{profile.skills.length} skills</strong>
+                        <span>Indexed profile signals</span>
+                      </div>
+                    </div>
+                  </>
+                )}
               </div>
             </section>
           )}
