@@ -1,6 +1,6 @@
-import { createEmbedding } from "./lib/openai";
-import { createSupabaseAdmin } from "./lib/supabaseAdmin";
-import { badRequest, json, serverError } from "./lib/http";
+import { createEmbedding } from "./lib/openai.js";
+import { createSupabaseAdmin } from "./lib/supabaseAdmin.js";
+import { badRequest, json, methodNotAllowed, serverError } from "./lib/http.js";
 
 interface SearchRequest {
   query?: string;
@@ -42,3 +42,10 @@ export async function POST(request: Request) {
     return serverError(error, phase);
   }
 }
+
+export default {
+  fetch(request: Request) {
+    if (request.method === "POST") return POST(request);
+    return methodNotAllowed(["POST"]);
+  }
+};

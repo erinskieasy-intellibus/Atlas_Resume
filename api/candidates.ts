@@ -1,11 +1,11 @@
 import { randomUUID } from "node:crypto";
-import { buildCandidateSearchDocument, normalizeCandidateProfile } from "../shared/candidate";
-import { applyFieldConfigToProfile } from "../shared/fieldConfig";
-import { getResumeFieldConfig } from "./lib/fieldConfigStore";
-import { createCandidateEmbedding } from "./lib/openai";
-import { createSupabaseAdmin } from "./lib/supabaseAdmin";
-import { assertAllowedResume, safeResumeFileName } from "./lib/resumeText";
-import { badRequest, json, serverError } from "./lib/http";
+import { buildCandidateSearchDocument, normalizeCandidateProfile } from "../shared/candidate.js";
+import { applyFieldConfigToProfile } from "../shared/fieldConfig.js";
+import { getResumeFieldConfig } from "./lib/fieldConfigStore.js";
+import { createCandidateEmbedding } from "./lib/openai.js";
+import { createSupabaseAdmin } from "./lib/supabaseAdmin.js";
+import { assertAllowedResume, safeResumeFileName } from "./lib/resumeText.js";
+import { badRequest, json, methodNotAllowed, serverError } from "./lib/http.js";
 
 export async function POST(request: Request) {
   let uploadedPath = "";
@@ -113,3 +113,10 @@ export async function POST(request: Request) {
     return serverError(error, phase);
   }
 }
+
+export default {
+  fetch(request: Request) {
+    if (request.method === "POST") return POST(request);
+    return methodNotAllowed(["POST"]);
+  }
+};

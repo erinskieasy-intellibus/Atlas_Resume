@@ -1,7 +1,7 @@
-import { extractCandidateProfile } from "./lib/openai";
-import { extractResumeText } from "./lib/resumeText";
-import { badRequest, json, serverError } from "./lib/http";
-import { getResumeFieldConfig } from "./lib/fieldConfigStore";
+import { extractCandidateProfile } from "./lib/openai.js";
+import { extractResumeText } from "./lib/resumeText.js";
+import { badRequest, json, methodNotAllowed, serverError } from "./lib/http.js";
+import { getResumeFieldConfig } from "./lib/fieldConfigStore.js";
 
 export async function POST(request: Request) {
   let phase = "request_form";
@@ -44,3 +44,10 @@ export async function POST(request: Request) {
     return serverError(error, phase);
   }
 }
+
+export default {
+  fetch(request: Request) {
+    if (request.method === "POST") return POST(request);
+    return methodNotAllowed(["POST"]);
+  }
+};

@@ -5,8 +5,8 @@ import {
   storedToFieldConfig,
   type ResumeFieldConfig,
   type StoredResumeFieldConfig
-} from "../../shared/fieldConfig";
-import { createSupabaseAdmin } from "./supabaseAdmin";
+} from "../../shared/fieldConfig.js";
+import { createSupabaseAdmin } from "./supabaseAdmin.js";
 
 export const getResumeFieldConfig = async (): Promise<ResumeFieldConfig[]> => {
   const { client: supabase } = createSupabaseAdmin();

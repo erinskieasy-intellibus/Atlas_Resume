@@ -2,9 +2,9 @@ import {
   DEFAULT_FIELD_CONFIG,
   mergeFieldConfig,
   type ResumeFieldConfig
-} from "../../shared/fieldConfig";
-import { getResumeFieldConfig, saveResumeFieldConfig } from "../lib/fieldConfigStore";
-import { badRequest, json, serverError } from "../lib/http";
+} from "../../shared/fieldConfig.js";
+import { getResumeFieldConfig, saveResumeFieldConfig } from "../lib/fieldConfigStore.js";
+import { badRequest, json, methodNotAllowed, serverError } from "../lib/http.js";
 
 interface SaveFieldConfigRequest {
   fields?: ResumeFieldConfig[];
@@ -60,3 +60,11 @@ export async function PUT(request: Request) {
     return serverError(error, phase);
   }
 }
+
+export default {
+  fetch(request: Request) {
+    if (request.method === "GET") return GET();
+    if (request.method === "PUT") return PUT(request);
+    return methodNotAllowed(["GET", "PUT"]);
+  }
+};

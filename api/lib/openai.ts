@@ -2,14 +2,14 @@ import {
   type CandidateProfile,
   buildCandidateSearchDocument,
   normalizeCandidateProfile
-} from "../../shared/candidate";
+} from "../../shared/candidate.js";
 import {
   DEFAULT_FIELD_CONFIG,
   applyFieldConfigToProfile,
   fieldConfigInstruction,
   type ResumeFieldConfig
-} from "../../shared/fieldConfig";
-import { getOpenAIConfig } from "./env";
+} from "../../shared/fieldConfig.js";
+import { getOpenAIConfig } from "./env.js";
 
 const candidateJsonSchema = {
   type: "object",

@@ -1,5 +1,5 @@
-import { getMissingEnv } from "./lib/env";
-import { json } from "./lib/http";
+import { getMissingEnv } from "./lib/env.js";
+import { json, methodNotAllowed } from "./lib/http.js";
 
 export function GET() {
   const missing = getMissingEnv();
@@ -10,3 +10,10 @@ export function GET() {
     missing
   });
 }
+
+export default {
+  fetch(request: Request) {
+    if (request.method === "GET") return GET();
+    return methodNotAllowed(["GET"]);
+  }
+};
