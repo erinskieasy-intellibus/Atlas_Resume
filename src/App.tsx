@@ -1,0 +1,1152 @@
+import {
+  AlertCircle,
+  ArrowRight,
+  BriefcaseBusiness,
+  Check,
+  CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
+  ChevronsUpDown,
+  Command,
+  Database,
+  FileText,
+  Grid2X2,
+  Layers3,
+  List,
+  ListFilter,
+  Loader2,
+  MoreHorizontal,
+  Plus,
+  Search,
+  Settings,
+  ShieldCheck,
+  Sparkles,
+  Trash2,
+  UploadCloud,
+  UserRound,
+  UsersRound
+} from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
+import {
+  SENIORITY_OPTIONS,
+  type CandidateExperience,
+  type CandidateProfile,
+  type CandidateSkill,
+  type StoredCandidate,
+  emptyCandidateProfile,
+  joinListInput,
+  normalizeCandidateProfile,
+  splitListInput
+} from "../shared/candidate";
+import {
+  DEFAULT_FIELD_CONFIG,
+  isFieldEnabled,
+  mergeFieldConfig,
+  type ResumeFieldConfig
+} from "../shared/fieldConfig";
+import { ApiError, extractResume, fetchFieldConfig, saveCandidate, searchCandidates, updateFieldConfig } from "./lib/api";
+
+type AppTab = "intake" | "review" | "search" | "admin";
+type AsyncStatus = "idle" | "working" | "done" | "error";
+type ActivityStatus = Exclude<AsyncStatus, "idle">;
+
+interface ActivityEvent {
+  id: number;
+  action: string;
+  status: ActivityStatus;
+  message: string;
+  detail?: string;
+  phase?: string;
+  statusCode?: number;
+  timestamp: string;
+}
+
+const currencyFormatter = new Intl.NumberFormat("en-US", {
+  maximumFractionDigits: 0
+});
+
+const formatBytes = (bytes: number) => {
+  if (!bytes) return "0 KB";
+  if (bytes < 1024 * 1024) return `${currencyFormatter.format(bytes / 1024)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+};
+
+const tabLabels: Record<AppTab, string> = {
+  intake: "Resume Intake",
+  review: "Candidate Review",
+  search: "Semantic Search",
+  admin: "Admin Console"
+};
+
+const formatEndpoint = (endpoint: string) => {
+  try {
+    return new URL(endpoint).pathname;
+  } catch {
+    return endpoint;
+  }
+};
+
+const formatPhase = (phase?: string) => (phase ? phase.replace(/_/g, " ") : undefined);
+
+const getErrorActivity = (error: unknown, fallback: string) => {
+  if (error instanceof ApiError) {
+    const phase = formatPhase(error.phase);
+    const endpoint = formatEndpoint(error.endpoint);
+    const detail = [`HTTP ${error.status}`, endpoint, phase].filter(Boolean).join(" / ");
+
+    return {
+      message: error.message || fallback,
+      detail,
+      phase: error.phase,
+      statusCode: error.status
+    };
+  }
+
+  if (error instanceof Error) {
+    return {
+      message: error.message || fallback
+    };
+  }
+
+  return {
+    message: fallback
+  };
+};
+
+const updateProfile = <K extends keyof CandidateProfile>(
+  profile: CandidateProfile,
+  key: K,
+  value: CandidateProfile[K]
+): CandidateProfile => ({
+  ...profile,
+  [key]: value
+});
+
+const TextField = ({
+  label,
+  value,
+  onChange,
+  placeholder,
+  type = "text"
+}: {
+  label: string;
+  value: string;
+  onChange: (value: string) => void;
+  placeholder?: string;
+  type?: string;
+}) => (
+  <label className="field">
+    <span>{label}</span>
+    <input value={value} onChange={(event) => onChange(event.target.value)} placeholder={placeholder} type={type} />
+  </label>
+);
+
+const TextAreaField = ({
+  label,
+  value,
+  onChange,
+  placeholder
+}: {
+  label: string;
+  value: string;
+  onChange: (value: string) => void;
+  placeholder?: string;
+}) => (
+  <label className="field field-full">
+    <span>{label}</span>
+    <textarea value={value} onChange={(event) => onChange(event.target.value)} placeholder={placeholder} rows={5} />
+  </label>
+);
+
+const ListField = ({
+  label,
+  value,
+  onChange,
+  placeholder
+}: {
+  label: string;
+  value: string[];
+  onChange: (value: string[]) => void;
+  placeholder?: string;
+}) => (
+  <label className="field">
+    <span>{label}</span>
+    <input
+      value={joinListInput(value)}
+      onChange={(event) => onChange(splitListInput(event.target.value))}
+      placeholder={placeholder}
+    />
+  </label>
+);
+
+const EmptyState = ({ title, body }: { title: string; body: string }) => (
+  <div className="empty-state">
+    <FileText size={24} />
+    <strong>{title}</strong>
+    <span>{body}</span>
+  </div>
+);
+
+const ActivityIcon = ({ status }: { status: ActivityStatus }) => {
+  if (status === "working") return <Loader2 className="spin" size={15} />;
+  if (status === "done") return <CheckCircle2 size={15} />;
+  return <AlertCircle size={15} />;
+};
+
+const ActivityNotice = ({ event }: { event: ActivityEvent | null }) => {
+  if (!event) return null;
+
+  return (
+    <div className={`activity-notice activity-${event.status}`} role={event.status === "error" ? "alert" : "status"}>
+      <ActivityIcon status={event.status} />
+      <div>
+        <strong>{event.action}</strong>
+        <span>{event.message}</span>
+        {event.detail && <small>{event.detail}</small>}
+      </div>
+    </div>
+  );
+};
+
+const InlineLoader = ({ label, detail }: { label: string; detail: string }) => (
+  <div className="inline-loader" role="status">
+    <Loader2 className="spin" size={16} />
+    <div>
+      <strong>{label}</strong>
+      <span>{detail}</span>
+    </div>
+  </div>
+);
+
+function App() {
+  const [activeTab, setActiveTab] = useState<AppTab>("intake");
+  const [resumeFile, setResumeFile] = useState<File | null>(null);
+  const [profile, setProfile] = useState<CandidateProfile>(emptyCandidateProfile);
+  const [extractStatus, setExtractStatus] = useState<AsyncStatus>("idle");
+  const [saveStatus, setSaveStatus] = useState<AsyncStatus>("idle");
+  const [searchStatus, setSearchStatus] = useState<AsyncStatus>("idle");
+  const [statusMessage, setStatusMessage] = useState("");
+  const [savedCandidate, setSavedCandidate] = useState<StoredCandidate | null>(null);
+  const [searchQuery, setSearchQuery] = useState("Find senior management candidates");
+  const [searchResults, setSearchResults] = useState<StoredCandidate[]>([]);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const [fieldConfig, setFieldConfig] = useState<ResumeFieldConfig[]>(DEFAULT_FIELD_CONFIG);
+  const [configStatus, setConfigStatus] = useState<AsyncStatus>("idle");
+  const [currentActivity, setCurrentActivity] = useState<ActivityEvent | null>(null);
+  const [activityLog, setActivityLog] = useState<ActivityEvent[]>([]);
+
+  const profileCompleteness = useMemo(() => {
+    const checks = [
+      profile.fullName,
+      profile.email || profile.phone,
+      profile.currentTitle,
+      profile.summary,
+      profile.skills.length,
+      profile.experience.length
+    ];
+    return Math.round((checks.filter(Boolean).length / checks.length) * 100);
+  }, [profile]);
+
+  const enabled = (fieldKey: string) => isFieldEnabled(fieldConfig, fieldKey);
+  const activeFieldCount = useMemo(() => fieldConfig.filter((field) => field.enabled).length, [fieldConfig]);
+  const isWorking =
+    extractStatus === "working" || saveStatus === "working" || searchStatus === "working" || configStatus === "working";
+
+  const recordActivity = (
+    action: string,
+    status: ActivityStatus,
+    message: string,
+    meta: Pick<Partial<ActivityEvent>, "detail" | "phase" | "statusCode"> = {}
+  ) => {
+    const event: ActivityEvent = {
+      id: Date.now(),
+      action,
+      status,
+      message,
+      detail: meta.detail,
+      phase: meta.phase,
+      statusCode: meta.statusCode,
+      timestamp: new Date().toLocaleTimeString([], {
+        hour: "2-digit",
+        minute: "2-digit",
+        second: "2-digit"
+      })
+    };
+
+    setCurrentActivity(event);
+    setActivityLog((current) => [event, ...current].slice(0, 10));
+    setStatusMessage(message);
+  };
+
+  useEffect(() => {
+    let cancelled = false;
+
+    const loadFieldConfig = async () => {
+      setConfigStatus("working");
+      recordActivity("Field config", "working", "Loading admin extraction fields from Supabase.");
+
+      try {
+        const result = await fetchFieldConfig();
+        if (!cancelled) {
+          setFieldConfig(mergeFieldConfig(result.fields));
+          setConfigStatus("done");
+          recordActivity("Field config", "done", "Admin extraction fields loaded.");
+        }
+      } catch (error) {
+        if (!cancelled) {
+          setFieldConfig(DEFAULT_FIELD_CONFIG);
+          setConfigStatus("error");
+          const { message, ...meta } = getErrorActivity(error, "Field settings are using local defaults.");
+          recordActivity("Field config", "error", message, meta);
+        }
+      }
+    };
+
+    void loadFieldConfig();
+
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  const handleExtract = async () => {
+    if (!resumeFile) {
+      setExtractStatus("error");
+      recordActivity("Resume extraction", "error", "Choose a resume file first.");
+      return;
+    }
+
+    setExtractStatus("working");
+    recordActivity("Resume extraction", "working", "Parsing the resume and extracting candidate details with AI.");
+
+    try {
+      const result = await extractResume(resumeFile);
+      if (result.fieldConfig) {
+        setFieldConfig(mergeFieldConfig(result.fieldConfig));
+      }
+      setProfile(normalizeCandidateProfile(result.profile));
+      setExtractStatus("done");
+      recordActivity("Resume extraction", "done", "Extraction complete. Review the profile before saving.");
+      setActiveTab("review");
+    } catch (error) {
+      setExtractStatus("error");
+      const { message, ...meta } = getErrorActivity(error, "Extraction failed.");
+      recordActivity("Resume extraction", "error", message, meta);
+    }
+  };
+
+  const handleSave = async () => {
+    if (!resumeFile) {
+      setSaveStatus("error");
+      recordActivity("Candidate save", "error", "The original resume file is required for Supabase Storage.");
+      return;
+    }
+
+    setSaveStatus("working");
+    recordActivity("Candidate save", "working", "Saving the resume, profile, and vector embedding.");
+
+    try {
+      const result = await saveCandidate(resumeFile, profile);
+      setSavedCandidate(result.candidate);
+      setSaveStatus("done");
+      recordActivity("Candidate save", "done", "Candidate saved to Supabase.");
+      setActiveTab("search");
+    } catch (error) {
+      setSaveStatus("error");
+      const { message, ...meta } = getErrorActivity(error, "Save failed.");
+      recordActivity("Candidate save", "error", message, meta);
+    }
+  };
+
+  const handleSearch = async () => {
+    if (searchQuery.trim().length < 3) {
+      setSearchStatus("error");
+      recordActivity("Candidate search", "error", "Enter at least 3 characters before searching.");
+      return;
+    }
+
+    setSearchStatus("working");
+    recordActivity("Candidate search", "working", "Generating a query embedding and searching candidate vectors.");
+
+    try {
+      const result = await searchCandidates(searchQuery);
+      setSearchResults(result.results);
+      setSearchStatus("done");
+      recordActivity("Candidate search", "done", `${result.results.length} matching candidates returned.`);
+    } catch (error) {
+      setSearchStatus("error");
+      const { message, ...meta } = getErrorActivity(error, "Search failed.");
+      recordActivity("Candidate search", "error", message, meta);
+    }
+  };
+
+  const toggleFieldConfig = (fieldKey: string, key: "enabled" | "required") => {
+    setFieldConfig((current) =>
+      mergeFieldConfig(
+        current.map((field) =>
+          field.fieldKey === fieldKey
+            ? {
+                ...field,
+                [key]: !field[key],
+                required: key === "enabled" && field.enabled ? false : field.required
+              }
+            : field
+        )
+      )
+    );
+  };
+
+  const handleFieldConfigSave = async () => {
+    setConfigStatus("working");
+    recordActivity("Field config", "working", "Saving admin field settings.");
+
+    try {
+      const result = await updateFieldConfig(fieldConfig);
+      setFieldConfig(mergeFieldConfig(result.fields));
+      setConfigStatus("done");
+      recordActivity("Field config", "done", "Admin field settings saved.");
+    } catch (error) {
+      setConfigStatus("error");
+      const { message, ...meta } = getErrorActivity(error, "Field settings failed to save.");
+      recordActivity("Field config", "error", message, meta);
+    }
+  };
+
+  const updateSkill = (index: number, value: CandidateSkill) => {
+    setProfile((current) => ({
+      ...current,
+      skills: current.skills.map((skill, skillIndex) => (skillIndex === index ? value : skill))
+    }));
+  };
+
+  const updateExperience = (index: number, value: CandidateExperience) => {
+    setProfile((current) => ({
+      ...current,
+      experience: current.experience.map((role, roleIndex) => (roleIndex === index ? value : role))
+    }));
+  };
+
+  return (
+    <main className="app-shell">
+      <section className={`workspace ${sidebarCollapsed ? "sidebar-collapsed" : ""}`}>
+        {sidebarCollapsed && (
+          <button
+            className="floating-collapse-button"
+            type="button"
+            aria-label="Expand sidebar"
+            onClick={() => setSidebarCollapsed(false)}
+            title="Expand sidebar"
+          >
+            <ChevronRight size={15} />
+          </button>
+        )}
+
+        {!sidebarCollapsed && (
+          <aside className="sidebar">
+            <div className="brand-mark">
+              <div className="brand-icon">
+                <Layers3 size={18} />
+              </div>
+              <div className="brand-copy">
+                <strong>Atlas Resumes</strong>
+                <span>Production prototype</span>
+              </div>
+              <span className="plan-pill">AI</span>
+              <button
+                className="collapse-button"
+                type="button"
+                aria-label="Collapse sidebar"
+                onClick={() => setSidebarCollapsed(true)}
+                title="Collapse sidebar"
+              >
+                <ChevronLeft size={15} />
+              </button>
+            </div>
+
+            <label className="sidebar-search">
+              <Search size={16} />
+              <input placeholder="Find..." onFocus={() => setActiveTab("search")} />
+              <kbd>F</kbd>
+            </label>
+
+            <nav className="nav-stack" aria-label="Primary">
+              <button className={activeTab === "intake" ? "active" : ""} onClick={() => setActiveTab("intake")}>
+                <UploadCloud size={18} />
+                <span>Intake</span>
+              </button>
+              <button className={activeTab === "review" ? "active" : ""} onClick={() => setActiveTab("review")}>
+                <UserRound size={18} />
+                <span>Review</span>
+              </button>
+              <button className={activeTab === "search" ? "active" : ""} onClick={() => setActiveTab("search")}>
+                <Search size={18} />
+                <span>Search</span>
+              </button>
+              <div className="nav-divider" />
+              <button type="button">
+                <FileText size={18} />
+                <span>Resume Files</span>
+              </button>
+              <button type="button">
+                <Database size={18} />
+                <span>Vector Store</span>
+              </button>
+              <button type="button">
+                <ShieldCheck size={18} />
+                <span>API Health</span>
+              </button>
+              <button className={activeTab === "admin" ? "active" : ""} onClick={() => setActiveTab("admin")}>
+                <Settings size={18} />
+                <span>Admin Console</span>
+              </button>
+            </nav>
+
+            <div className="sidebar-stat">
+              <div className="sidebar-stat-head">
+                <span>Profile readiness</span>
+                <MoreHorizontal size={16} />
+              </div>
+              <strong>{profileCompleteness}%</strong>
+              <div className="progress-track">
+                <div style={{ width: `${profileCompleteness}%` }} />
+              </div>
+              <small>{resumeFile ? resumeFile.name : "No resume selected"}</small>
+            </div>
+          </aside>
+        )}
+
+        <section className="content">
+          <header className="dashboard-header">
+            <button className="scope-switch" type="button">
+              <span>All Candidates</span>
+              <ChevronsUpDown size={15} />
+            </button>
+            <strong>{tabLabels[activeTab]}</strong>
+            <div className={`status-pill status-${statusMessage ? "visible" : "idle"}`}>
+              {isWorking ? <Loader2 className="spin" size={15} /> : <Sparkles size={15} />}
+              <span>{statusMessage || "Ready"}</span>
+            </div>
+          </header>
+
+          <section className="command-bar" aria-label="Workspace actions">
+            <label className="global-search">
+              <Search size={19} />
+              <input
+                value={searchQuery}
+                onChange={(event) => setSearchQuery(event.target.value)}
+                onFocus={() => setActiveTab("search")}
+                onKeyDown={(event) => {
+                  if (event.key === "Enter") {
+                    setActiveTab("search");
+                    void handleSearch();
+                  }
+                }}
+                placeholder="Search candidates, roles, skills..."
+              />
+            </label>
+            <button className="toolbar-button" type="button" aria-label="Filter">
+              <ListFilter size={18} />
+            </button>
+            <button className="toolbar-button" type="button" aria-label="Grid view">
+              <Grid2X2 size={18} />
+            </button>
+            <button className="toolbar-button active" type="button" aria-label="List view">
+              <List size={18} />
+            </button>
+            <button className="new-button" type="button" onClick={() => setActiveTab("intake")}>
+              <span>Add Resume</span>
+              <ChevronRight size={17} />
+            </button>
+          </section>
+
+          <ActivityNotice event={currentActivity} />
+
+          {activeTab === "intake" && (
+            <section className="panel-grid">
+              <div className="panel main-panel">
+                <div className="panel-heading">
+                  <div>
+                    <span className="eyebrow">Step 1</span>
+                    <h2>Upload resume</h2>
+                  </div>
+                  <FileText size={20} />
+                </div>
+
+                <label className="dropzone">
+                  <input
+                    type="file"
+                    accept=".pdf,.docx,.txt,.md,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,text/plain,text/markdown"
+                    onChange={(event) => {
+                      const nextFile = event.target.files?.[0] ?? null;
+                      setResumeFile(nextFile);
+                      setSavedCandidate(null);
+                      setExtractStatus("idle");
+                      setStatusMessage(nextFile ? `${nextFile.name} is ready for extraction.` : "");
+                    }}
+                  />
+                  <UploadCloud size={34} />
+                  <strong>{resumeFile ? resumeFile.name : "Drop in a resume or choose a file"}</strong>
+                  <span>{resumeFile ? formatBytes(resumeFile.size) : "PDF, DOCX, TXT, or Markdown under 8 MB"}</span>
+                </label>
+
+                {extractStatus === "working" && (
+                  <InlineLoader
+                    label="Extracting resume"
+                    detail="Parsing the file, loading field rules, and waiting for OpenAI."
+                  />
+                )}
+
+                <button className="primary-action" onClick={handleExtract} disabled={extractStatus === "working"}>
+                  {extractStatus === "working" ? <Loader2 className="spin" size={18} /> : <Sparkles size={18} />}
+                  <span>{extractStatus === "working" ? "Extracting" : "Extract candidate profile"}</span>
+                  <ArrowRight size={18} />
+                </button>
+              </div>
+
+              <div className="panel">
+                <div className="panel-heading">
+                  <div>
+                    <span className="eyebrow">System</span>
+                    <h2>Processing path</h2>
+                  </div>
+                </div>
+                <ol className="pipeline-list">
+                  <li>
+                    <Check size={15} />
+                    <span>Vercel serverless route parses resume text</span>
+                  </li>
+                  <li>
+                    <Check size={15} />
+                    <span>OpenAI maps details into candidate categories</span>
+                  </li>
+                  <li>
+                    <Check size={15} />
+                    <span>Reviewer confirms or corrects the profile</span>
+                  </li>
+                  <li>
+                    <Check size={15} />
+                    <span>Supabase stores original file, profile, and vector</span>
+                  </li>
+                </ol>
+              </div>
+            </section>
+          )}
+
+          {activeTab === "review" && (
+            <section className="review-layout">
+              <div className="panel review-panel">
+                <div className="panel-heading sticky-panel-heading">
+                  <div>
+                    <span className="eyebrow">Step 2</span>
+                    <h2>Review profile</h2>
+                  </div>
+                  <button className="save-action" onClick={handleSave} disabled={saveStatus === "working" || !profile.fullName}>
+                    {saveStatus === "working" ? <Loader2 className="spin" size={16} /> : <Check size={16} />}
+                    <span>{saveStatus === "working" ? "Saving" : "Confirm profile"}</span>
+                  </button>
+                </div>
+
+                {saveStatus === "working" && (
+                  <InlineLoader
+                    label="Saving profile"
+                    detail="Uploading the resume, generating an embedding, and writing Supabase data."
+                  />
+                )}
+
+                <div className="form-grid">
+                  {enabled("fullName") && (
+                    <TextField
+                      label="Full name"
+                      value={profile.fullName}
+                      onChange={(value) => setProfile(updateProfile(profile, "fullName", value))}
+                      placeholder="Candidate name"
+                    />
+                  )}
+                  {enabled("currentTitle") && (
+                    <TextField
+                      label="Current title"
+                      value={profile.currentTitle}
+                      onChange={(value) => setProfile(updateProfile(profile, "currentTitle", value))}
+                      placeholder="Operations Director"
+                    />
+                  )}
+                  {enabled("email") && (
+                    <TextField
+                      label="Email"
+                      value={profile.email}
+                      onChange={(value) => setProfile(updateProfile(profile, "email", value))}
+                      placeholder="candidate@email.com"
+                      type="email"
+                    />
+                  )}
+                  {enabled("phone") && (
+                    <TextField
+                      label="Phone"
+                      value={profile.phone}
+                      onChange={(value) => setProfile(updateProfile(profile, "phone", value))}
+                      placeholder="+1..."
+                    />
+                  )}
+                  {enabled("location") && (
+                    <TextField
+                      label="Location"
+                      value={profile.location}
+                      onChange={(value) => setProfile(updateProfile(profile, "location", value))}
+                      placeholder="Kingston, Jamaica"
+                    />
+                  )}
+                  {enabled("seniority") && (
+                    <label className="field">
+                      <span>Seniority</span>
+                      <select
+                        value={profile.seniority}
+                        onChange={(event) =>
+                          setProfile(updateProfile(profile, "seniority", event.target.value as CandidateProfile["seniority"]))
+                        }
+                      >
+                        {SENIORITY_OPTIONS.map((option) => (
+                          <option key={option}>{option}</option>
+                        ))}
+                      </select>
+                    </label>
+                  )}
+                  {enabled("yearsExperience") && (
+                    <TextField
+                      label="Years experience"
+                      value={profile.yearsExperience === null ? "" : String(profile.yearsExperience)}
+                      onChange={(value) =>
+                        setProfile(updateProfile(profile, "yearsExperience", value ? Number(value) : null))
+                      }
+                      placeholder="12"
+                      type="number"
+                    />
+                  )}
+                  {enabled("headline") && (
+                    <TextField
+                      label="Headline"
+                      value={profile.headline}
+                      onChange={(value) => setProfile(updateProfile(profile, "headline", value))}
+                      placeholder="Senior operator with regional leadership experience"
+                    />
+                  )}
+                  {enabled("desiredRoles") && (
+                    <ListField
+                      label="Desired roles"
+                      value={profile.desiredRoles}
+                      onChange={(value) => setProfile(updateProfile(profile, "desiredRoles", value))}
+                      placeholder="COO, General Manager"
+                    />
+                  )}
+                  {enabled("industries") && (
+                    <ListField
+                      label="Industries"
+                      value={profile.industries}
+                      onChange={(value) => setProfile(updateProfile(profile, "industries", value))}
+                      placeholder="Logistics, Hospitality"
+                    />
+                  )}
+                  {enabled("managementScope.functions") && (
+                    <ListField
+                      label="Managed functions"
+                      value={profile.managementScope.functions}
+                      onChange={(value) =>
+                        setProfile({
+                          ...profile,
+                          managementScope: { ...profile.managementScope, functions: value }
+                        })
+                      }
+                      placeholder="Operations, Finance, Sales"
+                    />
+                  )}
+                  {enabled("managementScope.regions") && (
+                    <ListField
+                      label="Regions"
+                      value={profile.managementScope.regions}
+                      onChange={(value) =>
+                        setProfile({
+                          ...profile,
+                          managementScope: { ...profile.managementScope, regions: value }
+                        })
+                      }
+                      placeholder="Caribbean, North America"
+                    />
+                  )}
+                  {enabled("managementScope.peopleManaged") && (
+                    <TextField
+                      label="People managed"
+                      value={profile.managementScope.peopleManaged}
+                      onChange={(value) =>
+                        setProfile({
+                          ...profile,
+                          managementScope: { ...profile.managementScope, peopleManaged: value }
+                        })
+                      }
+                      placeholder="45 direct and indirect reports"
+                    />
+                  )}
+                  {enabled("managementScope.budget") && (
+                    <TextField
+                      label="Budget scope"
+                      value={profile.managementScope.budget}
+                      onChange={(value) =>
+                        setProfile({
+                          ...profile,
+                          managementScope: { ...profile.managementScope, budget: value }
+                        })
+                      }
+                      placeholder="$10M P&L"
+                    />
+                  )}
+                  {enabled("summary") && (
+                    <TextAreaField
+                      label="Candidate summary"
+                      value={profile.summary}
+                      onChange={(value) => setProfile(updateProfile(profile, "summary", value))}
+                      placeholder="Concise profile summary"
+                    />
+                  )}
+                  {enabled("certifications") && (
+                    <ListField
+                      label="Certifications"
+                      value={profile.certifications}
+                      onChange={(value) => setProfile(updateProfile(profile, "certifications", value))}
+                      placeholder="PMP, SHRM-SCP"
+                    />
+                  )}
+                </div>
+              </div>
+
+              {(enabled("skills") || enabled("experience")) && (
+                <div className="side-stack">
+                  {enabled("skills") && (
+                    <div className="panel">
+                  <div className="panel-heading">
+                    <div>
+                      <span className="eyebrow">Skills</span>
+                      <h2>Evidence tags</h2>
+                    </div>
+                    <button
+                      className="icon-action"
+                      aria-label="Add skill"
+                      onClick={() =>
+                        setProfile({
+                          ...profile,
+                          skills: [...profile.skills, { name: "", category: "Other", evidence: "" }]
+                        })
+                      }
+                    >
+                      <Plus size={17} />
+                    </button>
+                  </div>
+                  <div className="editable-list">
+                    {profile.skills.length === 0 && <EmptyState title="No skills yet" body="Add core skills before saving." />}
+                    {profile.skills.map((skill, index) => (
+                      <div className="editable-row" key={`${skill.name}-${index}`}>
+                        <input
+                          value={skill.name}
+                          onChange={(event) => updateSkill(index, { ...skill, name: event.target.value })}
+                          placeholder="Skill"
+                        />
+                        <input
+                          value={skill.category}
+                          onChange={(event) => updateSkill(index, { ...skill, category: event.target.value })}
+                          placeholder="Category"
+                        />
+                        <textarea
+                          value={skill.evidence}
+                          onChange={(event) => updateSkill(index, { ...skill, evidence: event.target.value })}
+                          placeholder="Evidence"
+                          rows={2}
+                        />
+                        <button
+                          className="icon-action subtle"
+                          aria-label="Remove skill"
+                          onClick={() =>
+                            setProfile({
+                              ...profile,
+                              skills: profile.skills.filter((_, skillIndex) => skillIndex !== index)
+                            })
+                          }
+                        >
+                          <Trash2 size={15} />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                    </div>
+                  )}
+
+                  {enabled("experience") && (
+                    <div className="panel">
+                  <div className="panel-heading">
+                    <div>
+                      <span className="eyebrow">Experience</span>
+                      <h2>Roles</h2>
+                    </div>
+                    <button
+                      className="icon-action"
+                      aria-label="Add role"
+                      onClick={() =>
+                        setProfile({
+                          ...profile,
+                          experience: [
+                            ...profile.experience,
+                            { company: "", title: "", startDate: "", endDate: "", summary: "", highlights: [] }
+                          ]
+                        })
+                      }
+                    >
+                      <Plus size={17} />
+                    </button>
+                  </div>
+                  <div className="editable-list">
+                    {profile.experience.length === 0 && <EmptyState title="No roles yet" body="Add recent experience." />}
+                    {profile.experience.map((role, index) => (
+                      <div className="editable-row" key={`${role.company}-${index}`}>
+                        <input
+                          value={role.title}
+                          onChange={(event) => updateExperience(index, { ...role, title: event.target.value })}
+                          placeholder="Title"
+                        />
+                        <input
+                          value={role.company}
+                          onChange={(event) => updateExperience(index, { ...role, company: event.target.value })}
+                          placeholder="Company"
+                        />
+                        <textarea
+                          value={role.summary}
+                          onChange={(event) => updateExperience(index, { ...role, summary: event.target.value })}
+                          placeholder="Role summary"
+                          rows={3}
+                        />
+                        <input
+                          value={joinListInput(role.highlights)}
+                          onChange={(event) =>
+                            updateExperience(index, { ...role, highlights: splitListInput(event.target.value) })
+                          }
+                          placeholder="Highlights"
+                        />
+                      </div>
+                    ))}
+                  </div>
+                    </div>
+                  )}
+                </div>
+              )}
+            </section>
+          )}
+
+          {activeTab === "search" && (
+            <section className="search-layout">
+              <div className="panel search-panel">
+                <div className="panel-heading">
+                  <div>
+                    <span className="eyebrow">Step 3</span>
+                    <h2>Semantic search</h2>
+                  </div>
+                  <Command size={20} />
+                </div>
+
+                <div className="search-box">
+                  <Search size={20} />
+                  <input
+                    value={searchQuery}
+                    onChange={(event) => setSearchQuery(event.target.value)}
+                    onKeyDown={(event) => {
+                      if (event.key === "Enter") {
+                        void handleSearch();
+                      }
+                    }}
+                    placeholder="Find senior management candidates with operations experience"
+                  />
+                  <button onClick={handleSearch} disabled={searchStatus === "working"}>
+                    {searchStatus === "working" ? <Loader2 className="spin" size={17} /> : <ChevronRight size={17} />}
+                    <span>Search</span>
+                  </button>
+                </div>
+
+                <div className="result-stack">
+                  {savedCandidate && (
+                    <div className="saved-banner">
+                      <Check size={16} />
+                      <span>{savedCandidate.full_name} was saved and is ready for search.</span>
+                    </div>
+                  )}
+
+                  {searchStatus === "working" && (
+                    <InlineLoader
+                      label="Searching vectors"
+                      detail="Embedding the query and matching candidate records in Supabase."
+                    />
+                  )}
+
+                  {searchStatus !== "working" && searchResults.length === 0 && (
+                    <EmptyState title="No search results yet" body="Run a natural-language search after candidates are saved." />
+                  )}
+
+                  {searchResults.map((candidate) => (
+                    <article className="candidate-result" key={candidate.id}>
+                      <div className="avatar">{candidate.full_name.slice(0, 1).toUpperCase()}</div>
+                      <div className="candidate-body">
+                        <div className="candidate-title-row">
+                          <div>
+                            <h3>{candidate.full_name}</h3>
+                            <span>{candidate.headline || candidate.current_title || "Candidate profile"}</span>
+                          </div>
+                          {typeof candidate.similarity === "number" && (
+                            <strong>{Math.round(candidate.similarity * 100)}%</strong>
+                          )}
+                        </div>
+                        <div className="chip-row">
+                          {candidate.seniority && <span>{candidate.seniority}</span>}
+                          {candidate.years_experience !== null && candidate.years_experience !== undefined && (
+                            <span>{candidate.years_experience} yrs</span>
+                          )}
+                          {candidate.location && <span>{candidate.location}</span>}
+                          {candidate.industries?.slice(0, 3).map((industry) => <span key={industry}>{industry}</span>)}
+                        </div>
+                      </div>
+                    </article>
+                  ))}
+                </div>
+              </div>
+
+              <div className="panel insight-panel">
+                <div className="metric-row">
+                  <BriefcaseBusiness size={20} />
+                  <div>
+                    <strong>{profile.currentTitle || "Current title"}</strong>
+                    <span>Latest reviewed role</span>
+                  </div>
+                </div>
+                <div className="metric-row">
+                  <UsersRound size={20} />
+                  <div>
+                    <strong>{profile.managementScope.peopleManaged || "Scope pending"}</strong>
+                    <span>Management footprint</span>
+                  </div>
+                </div>
+                <div className="metric-row">
+                  <Sparkles size={20} />
+                  <div>
+                    <strong>{profile.skills.length} skills</strong>
+                    <span>Indexed profile signals</span>
+                  </div>
+                </div>
+              </div>
+            </section>
+          )}
+
+          {activeTab === "admin" && (
+            <section className="admin-layout">
+              <div className="panel admin-panel">
+                <div className="panel-heading">
+                  <div>
+                    <span className="eyebrow">Admin</span>
+                    <h2>Review extraction fields</h2>
+                  </div>
+                  <button
+                    className="save-action"
+                    onClick={handleFieldConfigSave}
+                    disabled={configStatus === "working"}
+                  >
+                    {configStatus === "working" ? <Loader2 className="spin" size={16} /> : <Check size={16} />}
+                    <span>{configStatus === "working" ? "Saving" : "Save fields"}</span>
+                  </button>
+                </div>
+
+                <div className="admin-summary-row">
+                  <div>
+                    <strong>{activeFieldCount}</strong>
+                    <span>enabled fields</span>
+                  </div>
+                  <div>
+                    <strong>{fieldConfig.filter((field) => field.required).length}</strong>
+                    <span>required fields</span>
+                  </div>
+                  <div>
+                    <strong>{configStatus === "error" ? "Local" : "Supabase"}</strong>
+                    <span>settings source</span>
+                  </div>
+                </div>
+
+                {configStatus === "working" && (
+                  <InlineLoader
+                    label="Syncing field settings"
+                    detail="Reading or saving the extraction field configuration."
+                  />
+                )}
+
+                <div className="field-config-table">
+                  <div className="field-config-header">
+                    <span>Field</span>
+                    <span>Group</span>
+                    <span>Enabled</span>
+                    <span>Required</span>
+                  </div>
+
+                  {fieldConfig.map((field) => (
+                    <div className="field-config-row" key={field.fieldKey}>
+                      <div className="field-config-name">
+                        <strong>{field.label}</strong>
+                        <span>{field.helperText}</span>
+                      </div>
+                      <span className="field-config-group">{field.groupName}</span>
+                      <label className="switch-control">
+                        <input
+                          type="checkbox"
+                          checked={field.enabled}
+                          onChange={() => toggleFieldConfig(field.fieldKey, "enabled")}
+                        />
+                        <span />
+                      </label>
+                      <label className="switch-control">
+                        <input
+                          type="checkbox"
+                          checked={field.required}
+                          disabled={!field.enabled}
+                          onChange={() => toggleFieldConfig(field.fieldKey, "required")}
+                        />
+                        <span />
+                      </label>
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              <div className="panel debug-panel">
+                <div className="panel-heading">
+                  <div>
+                    <span className="eyebrow">Debug</span>
+                    <h2>Activity log</h2>
+                  </div>
+                  <Command size={20} />
+                </div>
+
+                <div className="activity-log">
+                  {activityLog.length === 0 && (
+                    <EmptyState title="No activity yet" body="Run an extraction, save, search, or admin action to see events." />
+                  )}
+
+                  {activityLog.map((event) => (
+                    <div className={`activity-row activity-${event.status}`} key={event.id}>
+                      <ActivityIcon status={event.status} />
+                      <div>
+                        <strong>{event.action}</strong>
+                        <span>{event.message}</span>
+                        {event.detail && <small>{event.detail}</small>}
+                      </div>
+                      <time>{event.timestamp}</time>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </section>
+          )}
+        </section>
+      </section>
+    </main>
+  );
+}
+
+export default App;

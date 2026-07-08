@@ -1,0 +1,31 @@
+{
+  "name": "atlas-resumes",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite --host 127.0.0.1",
+    "dev:vercel": "npx vercel dev --listen 5173",
+    "build": "tsc --noEmit && vite build",
+    "db:migrate": "node scripts/apply-migrations.mjs",
+    "db:check": "node scripts/check-schema.mjs",
+    "preview": "vite preview --host 127.0.0.1"
+  },
+  "dependencies": {
+    "@supabase/supabase-js": "^2.49.1",
+    "lucide-react": "^0.468.0",
+    "mammoth": "^1.8.0",
+    "pdf-parse": "^1.1.1",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.2",
+    "@types/react": "^18.3.17",
+    "@types/react-dom": "^18.3.5",
+    "@vitejs/plugin-react": "^4.3.4",
+    "pg": "^8.22.0",
+    "typescript": "^5.7.2",
+    "vite": "^6.0.6"
+  }
+}

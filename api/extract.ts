@@ -1,0 +1,46 @@
+import { extractCandidateProfile } from "./lib/openai";
+import { extractResumeText } from "./lib/resumeText";
+import { badRequest, json, serverError } from "./lib/http";
+import { getResumeFieldConfig } from "./lib/fieldConfigStore";
+
+export async function POST(request: Request) {
+  let phase = "request_form";
+
+  try {
+    const form = await request.formData();
+    const file = form.get("resume");
+
+    if (!(file instanceof File)) {
+      return badRequest("Attach a resume file using the `resume` form field.", undefined, phase);
+    }
+
+    phase = "resume_parse";
+    const text = await extractResumeText(file);
+    if (text.length < 120) {
+      return badRequest("The resume text was too short to extract reliably. Scanned PDFs need OCR first.", undefined, phase);
+    }
+
+    phase = "field_config";
+    const fieldConfig = await getResumeFieldConfig();
+
+    phase = "openai_extract";
+    const profile = await extractCandidateProfile(text, file.name, fieldConfig);
+
+    return json({
+      profile,
+      fieldConfig,
+      file: {
+        name: file.name,
+        type: file.type,
+        size: file.size
+      },
+      extractedAt: new Date().toISOString()
+    });
+  } catch (error) {
+    if (error instanceof Error && /Upload a|too large|too short/.test(error.message)) {
+      return badRequest(error.message, undefined, phase);
+    }
+
+    return serverError(error, phase);
+  }
+}

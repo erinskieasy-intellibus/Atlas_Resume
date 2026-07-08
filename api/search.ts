@@ -1,0 +1,44 @@
+import { createEmbedding } from "./lib/openai";
+import { createSupabaseAdmin } from "./lib/supabaseAdmin";
+import { badRequest, json, serverError } from "./lib/http";
+
+interface SearchRequest {
+  query?: string;
+  matchCount?: number;
+  threshold?: number;
+}
+
+export async function POST(request: Request) {
+  let phase = "parse_request";
+
+  try {
+    const body = (await request.json()) as SearchRequest;
+    const query = typeof body.query === "string" ? body.query.trim() : "";
+
+    if (query.length < 3) {
+      return badRequest("Enter a more specific candidate search query.", undefined, "validate_query");
+    }
+
+    const matchCount = Math.min(Math.max(Number(body.matchCount) || 8, 1), 20);
+    const threshold = Math.min(Math.max(Number(body.threshold) || 0.2, 0), 1);
+
+    phase = "openai_embedding";
+    const embedding = await createEmbedding(query);
+    const { client: supabase } = createSupabaseAdmin();
+
+    phase = "vector_search";
+    const { data, error } = await supabase.rpc("match_candidates", {
+      query_embedding: embedding,
+      match_threshold: threshold,
+      match_count: matchCount
+    });
+
+    if (error) {
+      throw new Error(error.message);
+    }
+
+    return json({ results: data ?? [] });
+  } catch (error) {
+    return serverError(error, phase);
+  }
+}

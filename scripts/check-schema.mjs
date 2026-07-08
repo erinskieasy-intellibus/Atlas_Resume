@@ -1,0 +1,45 @@
+import { readFile } from "node:fs/promises";
+import { join } from "node:path";
+import pg from "pg";
+
+const root = process.cwd();
+
+const parseEnv = async () => {
+  const env = await readFile(join(root, ".env.local"), "utf8");
+
+  for (const line of env.split(/\r?\n/)) {
+    if (!line || line.trim().startsWith("#") || !line.includes("=")) continue;
+    const [key, ...rest] = line.split("=");
+    process.env[key.trim()] = rest.join("=").trim();
+  }
+};
+
+const run = async () => {
+  await parseEnv();
+
+  const client = new pg.Client({
+    connectionString: process.env.DATABASE_URL,
+    ssl: {
+      rejectUnauthorized: false
+    }
+  });
+
+  await client.connect();
+
+  try {
+    const candidates = await client.query("select to_regclass('public.candidates') as table_name");
+    const fieldConfig = await client.query("select count(*)::int as total from public.resume_field_config");
+    const bucket = await client.query("select count(*)::int as total from storage.buckets where id = 'resumes'");
+
+    console.log(`candidates_table=${candidates.rows[0].table_name ?? "missing"}`);
+    console.log(`field_config_rows=${fieldConfig.rows[0].total}`);
+    console.log(`resume_bucket_rows=${bucket.rows[0].total}`);
+  } finally {
+    await client.end();
+  }
+};
+
+run().catch((error) => {
+  console.error(error instanceof Error ? error.message : error);
+  process.exitCode = 1;
+});
