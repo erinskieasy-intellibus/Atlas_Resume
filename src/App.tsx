@@ -49,6 +49,7 @@ import { ApiError, extractResume, fetchFieldConfig, saveCandidate, searchCandida
 type AppTab = "intake" | "review" | "search" | "admin";
 type AsyncStatus = "idle" | "working" | "done" | "error";
 type ActivityStatus = Exclude<AsyncStatus, "idle">;
+type PipelineStageStatus = "pending" | "active" | "done" | "error";
 
 interface ActivityEvent {
   id: number;
@@ -59,6 +60,12 @@ interface ActivityEvent {
   phase?: string;
   statusCode?: number;
   timestamp: string;
+}
+
+interface PipelineStage {
+  title: string;
+  body: string;
+  status: PipelineStageStatus;
 }
 
 const currencyFormatter = new Intl.NumberFormat("en-US", {
@@ -218,6 +225,33 @@ const InlineLoader = ({ label, detail }: { label: string; detail: string }) => (
   </div>
 );
 
+const PipelineStatusIcon = ({ status }: { status: PipelineStageStatus }) => {
+  if (status === "active") return <Loader2 className="spin" size={15} />;
+  if (status === "done") return <CheckCircle2 size={15} />;
+  if (status === "error") return <AlertCircle size={15} />;
+  return <span className="stage-dot" />;
+};
+
+const PipelineStages = ({ stages }: { stages: PipelineStage[] }) => (
+  <ol className="pipeline-list" aria-label="Resume processing pipeline">
+    {stages.map((stage) => (
+      <li
+        className={`pipeline-stage stage-${stage.status}`}
+        key={stage.title}
+        aria-current={stage.status === "active" ? "step" : undefined}
+      >
+        <span className="stage-icon">
+          <PipelineStatusIcon status={stage.status} />
+        </span>
+        <div>
+          <strong>{stage.title}</strong>
+          <span>{stage.body}</span>
+        </div>
+      </li>
+    ))}
+  </ol>
+);
+
 function App() {
   const [activeTab, setActiveTab] = useState<AppTab>("intake");
   const [resumeFile, setResumeFile] = useState<File | null>(null);
@@ -251,6 +285,52 @@ function App() {
   const activeFieldCount = useMemo(() => fieldConfig.filter((field) => field.enabled).length, [fieldConfig]);
   const isWorking =
     extractStatus === "working" || saveStatus === "working" || searchStatus === "working" || configStatus === "working";
+  const pipelineStages = useMemo<PipelineStage[]>(() => {
+    const hasResume = Boolean(resumeFile);
+    const hasProfile = Boolean(profile.fullName || profile.summary || profile.skills.length || profile.experience.length);
+    const extractionComplete = extractStatus === "done" || hasProfile || saveStatus === "working" || saveStatus === "done";
+    const extractPhase = extractStatus === "error" ? currentActivity?.phase : undefined;
+    const savePhase = saveStatus === "error" ? currentActivity?.phase : undefined;
+    const parsingError =
+      extractStatus === "error" && (!extractPhase || extractPhase === "resume_parse" || extractPhase === "request_form");
+    const mappingError = extractStatus === "error" && !parsingError;
+    const storageError =
+      saveStatus === "error" && (!savePhase || savePhase === "supabase_upload" || savePhase === "candidate_insert");
+    const embeddingError = saveStatus === "error" && !storageError;
+
+    return [
+      {
+        title: "Resume received",
+        body: resumeFile ? resumeFile.name : "Waiting for an uploaded PDF, DOCX, TXT, or Markdown file.",
+        status: hasResume ? "done" : "active"
+      },
+      {
+        title: "Parsing resume text",
+        body: "The serverless API extracts text before anything is sent to OpenAI.",
+        status: parsingError ? "error" : extractStatus === "working" ? "active" : extractionComplete ? "done" : "pending"
+      },
+      {
+        title: "Mapping candidate details",
+        body: "OpenAI maps extracted text into roles, skills, management scope, and notes.",
+        status: mappingError ? "error" : extractStatus === "working" ? "active" : extractionComplete ? "done" : "pending"
+      },
+      {
+        title: "Review extracted profile",
+        body: "The reviewer confirms or corrects the profile before storage.",
+        status: saveStatus === "working" || saveStatus === "done" ? "done" : extractionComplete ? "active" : "pending"
+      },
+      {
+        title: "Storing file and profile",
+        body: "Supabase stores the original resume and structured candidate record.",
+        status: storageError ? "error" : saveStatus === "working" ? "active" : saveStatus === "done" ? "done" : "pending"
+      },
+      {
+        title: "Embedding and indexing",
+        body: "OpenAI creates the search vector, then Supabase indexes it for semantic search.",
+        status: embeddingError ? "error" : saveStatus === "working" ? "active" : saveStatus === "done" ? "done" : "pending"
+      }
+    ];
+  }, [currentActivity?.phase, extractStatus, profile, resumeFile, saveStatus]);
 
   const recordActivity = (
     action: string,
@@ -606,28 +686,11 @@ function App() {
               <div className="panel">
                 <div className="panel-heading">
                   <div>
-                    <span className="eyebrow">System</span>
-                    <h2>Processing path</h2>
+                    <span className="eyebrow">Pipeline</span>
+                    <h2>Resume processing stages</h2>
                   </div>
                 </div>
-                <ol className="pipeline-list">
-                  <li>
-                    <Check size={15} />
-                    <span>Vercel serverless route parses resume text</span>
-                  </li>
-                  <li>
-                    <Check size={15} />
-                    <span>OpenAI maps details into candidate categories</span>
-                  </li>
-                  <li>
-                    <Check size={15} />
-                    <span>Reviewer confirms or corrects the profile</span>
-                  </li>
-                  <li>
-                    <Check size={15} />
-                    <span>Supabase stores original file, profile, and vector</span>
-                  </li>
-                </ol>
+                <PipelineStages stages={pipelineStages} />
               </div>
             </section>
           )}
