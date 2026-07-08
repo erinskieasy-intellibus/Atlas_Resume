@@ -16,6 +16,8 @@ import {
   Layers3,
   List,
   ListFilter,
+  LogIn,
+  LogOut,
   Loader2,
   type LucideIcon,
   MoreHorizontal,
@@ -51,9 +53,12 @@ import {
 } from "../shared/fieldConfig";
 import {
   ApiError,
+  type AuthUser,
   extractResume,
   fetchFieldConfig,
+  fetchCurrentUser,
   fetchResumeUrl,
+  logoutCurrentUser,
   saveCandidate,
   searchCandidates,
   updateFieldConfig
@@ -61,6 +66,7 @@ import {
 
 type AppTab = "intake" | "review" | "search" | "admin";
 type AsyncStatus = "idle" | "working" | "done" | "error";
+type AuthStatus = "loading" | "anonymous" | "authenticated";
 type ActivityStatus = Exclude<AsyncStatus, "idle">;
 type PipelineStageStatus = "pending" | "active" | "done" | "error";
 
@@ -264,6 +270,50 @@ const InlineLoader = ({ label, detail }: { label: string; detail: string }) => (
   </div>
 );
 
+const LoginGate = ({
+  title,
+  body,
+  authStatus,
+  onSignIn
+}: {
+  title: string;
+  body: string;
+  authStatus: AuthStatus;
+  onSignIn: () => void;
+}) => (
+  <section className="auth-layout">
+    <div className="panel auth-panel">
+      <div className="auth-mark">
+        <ShieldCheck size={22} />
+      </div>
+      <span className="eyebrow">Google sign-in</span>
+      <h2>{title}</h2>
+      <p>{body}</p>
+      <button className="primary-action auth-action" type="button" onClick={onSignIn} disabled={authStatus === "loading"}>
+        {authStatus === "loading" ? <Loader2 className="spin" size={16} /> : <LogIn size={16} />}
+        <span>{authStatus === "loading" ? "Checking session" : "Continue with Google"}</span>
+      </button>
+    </div>
+  </section>
+);
+
+const AdminGate = ({ onBack }: { onBack: () => void }) => (
+  <section className="auth-layout">
+    <div className="panel auth-panel">
+      <div className="auth-mark muted">
+        <ShieldCheck size={22} />
+      </div>
+      <span className="eyebrow">Admin only</span>
+      <h2>Admin access required</h2>
+      <p>Your account is signed in, but the admin flag is off for this user.</p>
+      <button className="secondary-action" type="button" onClick={onBack}>
+        <ChevronLeft size={16} />
+        <span>Back to intake</span>
+      </button>
+    </div>
+  </section>
+);
+
 const PipelineStatusIcon = ({ status }: { status: PipelineStageStatus }) => {
   if (status === "active") return <Loader2 className="spin" size={16} />;
   if (status === "done") return <CheckCircle2 size={16} />;
@@ -442,6 +492,8 @@ function App() {
   const [configStatus, setConfigStatus] = useState<AsyncStatus>("idle");
   const [currentActivity, setCurrentActivity] = useState<ActivityEvent | null>(null);
   const [activityLog, setActivityLog] = useState<ActivityEvent[]>([]);
+  const [authStatus, setAuthStatus] = useState<AuthStatus>("loading");
+  const [currentUser, setCurrentUser] = useState<AuthUser | null>(null);
 
   const profileCompleteness = useMemo(() => {
     const checks = [
@@ -457,6 +509,8 @@ function App() {
 
   const enabled = (fieldKey: string) => isFieldEnabled(fieldConfig, fieldKey);
   const activeFieldCount = useMemo(() => fieldConfig.filter((field) => field.enabled).length, [fieldConfig]);
+  const isAuthenticated = Boolean(currentUser);
+  const isAdmin = Boolean(currentUser?.isAdmin);
   const isWorking =
     extractStatus === "working" ||
     saveStatus === "working" ||
@@ -569,6 +623,42 @@ function App() {
   }, []);
 
   useEffect(() => {
+    let cancelled = false;
+
+    const loadSession = async () => {
+      setAuthStatus("loading");
+
+      try {
+        const result = await fetchCurrentUser();
+        if (!cancelled) {
+          setCurrentUser(result.user);
+          setAuthStatus(result.user ? "authenticated" : "anonymous");
+        }
+      } catch {
+        if (!cancelled) {
+          setCurrentUser(null);
+          setAuthStatus("anonymous");
+        }
+      }
+    };
+
+    void loadSession();
+
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const authError = params.get("authError");
+    if (!authError) return;
+
+    recordActivity("Google sign-in", "error", authError);
+    window.history.replaceState(null, "", window.location.pathname);
+  }, []);
+
+  useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "k") {
         event.preventDefault();
@@ -590,11 +680,14 @@ function App() {
   }, [paletteOpen]);
 
   const paletteCommands = useMemo<PaletteCommand[]>(
-    () => [
+    () =>
+      [
       { id: "go-intake", label: "Go to Resume Intake", hint: "Navigate", icon: UploadCloud, run: () => setActiveTab("intake") },
       { id: "go-review", label: "Go to Candidate Review", hint: "Navigate", icon: UserRound, run: () => setActiveTab("review") },
       { id: "go-search", label: "Go to Semantic Search", hint: "Navigate", icon: Search, run: () => setActiveTab("search") },
-      { id: "go-admin", label: "Go to Admin Console", hint: "Navigate", icon: Settings, run: () => setActiveTab("admin") },
+      isAdmin
+        ? { id: "go-admin", label: "Go to Admin Console", hint: "Navigate", icon: Settings, run: () => setActiveTab("admin") }
+        : null,
       { id: "add-resume", label: "Add resume", hint: "Action", icon: Plus, run: () => setActiveTab("intake") },
       {
         id: "toggle-sidebar",
@@ -603,8 +696,8 @@ function App() {
         icon: PanelLeft,
         run: () => setSidebarCollapsed((collapsed) => !collapsed)
       }
-    ],
-    [sidebarCollapsed]
+    ].filter(Boolean) as PaletteCommand[],
+    [isAdmin, sidebarCollapsed]
   );
 
   const filteredPaletteCommands = useMemo(() => {
@@ -616,6 +709,26 @@ function App() {
   const runPaletteCommand = (command: PaletteCommand) => {
     setPaletteOpen(false);
     command.run();
+  };
+
+  const handleSignIn = () => {
+    window.location.href = "/api/auth/google/start";
+  };
+
+  const handleLogout = async () => {
+    setAuthStatus("loading");
+
+    try {
+      await logoutCurrentUser();
+      setCurrentUser(null);
+      setAuthStatus("anonymous");
+      setActiveTab("intake");
+      recordActivity("Google sign-in", "done", "Signed out.");
+    } catch (error) {
+      setAuthStatus(currentUser ? "authenticated" : "anonymous");
+      const { message, ...meta } = getErrorActivity(error, "Sign out failed.");
+      recordActivity("Google sign-in", "error", message, meta);
+    }
   };
 
   const handleExtract = async () => {
@@ -706,6 +819,13 @@ function App() {
   };
 
   const handleSearch = async () => {
+    if (!isAuthenticated) {
+      setActiveTab("search");
+      setSearchStatus("error");
+      recordActivity("Candidate search", "error", "Sign in with Google to search saved candidates.");
+      return;
+    }
+
     if (searchQuery.trim().length < 3) {
       setSearchStatus("error");
       recordActivity("Candidate search", "error", "Enter at least 3 characters before searching.");
@@ -745,6 +865,12 @@ function App() {
   };
 
   const handleFieldConfigSave = async () => {
+    if (!isAdmin) {
+      setConfigStatus("error");
+      recordActivity("Field config", "error", "Admin access is required to save field settings.");
+      return;
+    }
+
     setConfigStatus("working");
     recordActivity("Field config", "working", "Saving admin field settings.");
 
@@ -761,6 +887,13 @@ function App() {
   };
 
   const handleResumeLink = async (candidate: StoredCandidate, mode: "open" | "download") => {
+    if (!isAuthenticated) {
+      setActiveTab("search");
+      setResumeUrlStatus("error");
+      recordActivity("Resume file", "error", "Sign in with Google to open saved resume files.");
+      return;
+    }
+
     const pendingWindow = mode === "open" ? window.open("", "_blank", "noopener,noreferrer") : null;
     setResumeUrlStatus("working");
     recordActivity("Resume file", "working", `Preparing ${mode === "open" ? "resume preview" : "resume download"} link.`);
@@ -822,7 +955,7 @@ function App() {
                 <strong>Atlas Resumes</strong>
                 <span>Production prototype</span>
               </div>
-              <span className="plan-pill">AI</span>
+              <span className="plan-pill">{isAdmin ? "Admin" : isAuthenticated ? "User" : "Public"}</span>
               <button
                 className="collapse-button"
                 type="button"
@@ -866,10 +999,12 @@ function App() {
                 <ShieldCheck size={16} />
                 <span>API Health</span>
               </button>
-              <button className={activeTab === "admin" ? "active" : ""} onClick={() => setActiveTab("admin")}>
-                <Settings size={16} />
-                <span>Admin Console</span>
-              </button>
+              {isAdmin && (
+                <button className={activeTab === "admin" ? "active" : ""} onClick={() => setActiveTab("admin")}>
+                  <Settings size={16} />
+                  <span>Admin Console</span>
+                </button>
+              )}
             </nav>
 
             <div className="sidebar-stat">
@@ -906,9 +1041,30 @@ function App() {
               </button>
             </div>
             <strong>{tabLabels[activeTab]}</strong>
-            <div className={`status-pill status-${statusMessage ? "visible" : "idle"}`}>
-              {isWorking ? <Loader2 className="spin" size={16} /> : <Sparkles size={16} />}
-              <span>{statusMessage || "Ready"}</span>
+            <div className="header-actions">
+              {currentUser ? (
+                <div className="account-chip">
+                  {currentUser.avatarUrl ? (
+                    <img src={currentUser.avatarUrl} alt="" />
+                  ) : (
+                    <span>{currentUser.email.slice(0, 1).toUpperCase()}</span>
+                  )}
+                  <strong>{currentUser.fullName || currentUser.email}</strong>
+                  {currentUser.isAdmin && <em>Admin</em>}
+                  <button type="button" onClick={handleLogout} aria-label="Sign out">
+                    <LogOut size={14} />
+                  </button>
+                </div>
+              ) : (
+                <button className="login-button" type="button" onClick={handleSignIn}>
+                  {authStatus === "loading" ? <Loader2 className="spin" size={16} /> : <LogIn size={16} />}
+                  <span>{authStatus === "loading" ? "Checking" : "Sign in"}</span>
+                </button>
+              )}
+              <div className={`status-pill status-${statusMessage ? "visible" : "idle"}`}>
+                {isWorking ? <Loader2 className="spin" size={16} /> : <Sparkles size={16} />}
+                <span>{statusMessage || "Ready"}</span>
+              </div>
             </div>
           </header>
 
@@ -925,7 +1081,7 @@ function App() {
                     void handleSearch();
                   }
                 }}
-                placeholder="Search candidates, roles, skills..."
+                placeholder={isAuthenticated ? "Search candidates, roles, skills..." : "Sign in to search saved candidates..."}
               />
             </label>
             <button className="toolbar-button" type="button" aria-label="Filter">
@@ -1318,7 +1474,16 @@ function App() {
             </section>
           )}
 
-          {activeTab === "search" && (
+          {activeTab === "search" && !isAuthenticated && (
+            <LoginGate
+              title="Sign in to search candidates"
+              body="Candidate search and resume links are available to signed-in users."
+              authStatus={authStatus}
+              onSignIn={handleSignIn}
+            />
+          )}
+
+          {activeTab === "search" && isAuthenticated && (
             <section className="search-layout">
               <div className="panel search-panel">
                 <div className="panel-heading">
@@ -1440,7 +1605,18 @@ function App() {
             </section>
           )}
 
-          {activeTab === "admin" && (
+          {activeTab === "admin" && !isAuthenticated && (
+            <LoginGate
+              title="Sign in for admin access"
+              body="Admin configuration is protected by your account flag."
+              authStatus={authStatus}
+              onSignIn={handleSignIn}
+            />
+          )}
+
+          {activeTab === "admin" && isAuthenticated && !isAdmin && <AdminGate onBack={() => setActiveTab("intake")} />}
+
+          {activeTab === "admin" && isAdmin && (
             <section className="admin-layout">
               <div className="panel admin-panel">
                 <div className="panel-heading">

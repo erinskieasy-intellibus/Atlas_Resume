@@ -1,4 +1,4 @@
-import { readFile } from "node:fs/promises";
+import { readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
 import pg from "pg";
 
@@ -32,8 +32,11 @@ const run = async () => {
   await client.connect();
 
   try {
-    for (const file of ["001_initial_schema.sql", "002_resume_field_config.sql"]) {
-      const sql = await readFile(join(root, "supabase", "migrations", file), "utf8");
+    const migrationDir = join(root, "supabase", "migrations");
+    const files = (await readdir(migrationDir)).filter((file) => file.endsWith(".sql")).sort();
+
+    for (const file of files) {
+      const sql = await readFile(join(migrationDir, file), "utf8");
       await client.query(sql);
       console.log(`applied ${file}`);
     }

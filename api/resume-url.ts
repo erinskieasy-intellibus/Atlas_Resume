@@ -1,3 +1,4 @@
+import { requireAuthenticatedUser } from "./lib/auth.js";
 import { badRequest, json, methodNotAllowed, serverError } from "./lib/http.js";
 import { createSupabaseAdmin } from "./lib/supabaseAdmin.js";
 
@@ -11,6 +12,9 @@ export async function GET(request: Request) {
   let phase = "parse_request";
 
   try {
+    const user = await requireAuthenticatedUser(request);
+    if (user instanceof Response) return user;
+
     const url = new URL(request.url);
     const candidateId = url.searchParams.get("candidateId")?.trim();
     const download = url.searchParams.get("download") === "true";

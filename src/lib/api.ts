@@ -30,6 +30,22 @@ export interface ResumeUrlResponse {
   expiresIn: number;
 }
 
+export interface AuthUser {
+  id: string;
+  email: string;
+  fullName: string | null;
+  avatarUrl: string | null;
+  isAdmin: boolean;
+}
+
+export interface AuthResponse {
+  user: AuthUser | null;
+}
+
+export interface LogoutResponse {
+  ok: boolean;
+}
+
 interface ErrorResponseBody {
   error?: unknown;
   details?: unknown;
@@ -129,6 +145,7 @@ export const saveCandidate = async (file: File, profile: CandidateProfile): Prom
 export const searchCandidates = async (query: string): Promise<SearchResponse> => {
   const response = await fetch("/api/search", {
     method: "POST",
+    credentials: "same-origin",
     headers: {
       "Content-Type": "application/json"
     },
@@ -143,13 +160,14 @@ export const searchCandidates = async (query: string): Promise<SearchResponse> =
 };
 
 export const fetchFieldConfig = async (): Promise<FieldConfigResponse> => {
-  const response = await fetch("/api/admin/field-config");
+  const response = await fetch("/api/field-config");
   return assertFieldConfigResponse(await readJson<FieldConfigResponse>(response));
 };
 
 export const updateFieldConfig = async (fields: ResumeFieldConfig[]): Promise<FieldConfigResponse> => {
   const response = await fetch("/api/admin/field-config", {
     method: "PUT",
+    credentials: "same-origin",
     headers: {
       "Content-Type": "application/json"
     },
@@ -164,6 +182,23 @@ export const fetchResumeUrl = async (candidateId: string, download = false): Pro
     candidateId,
     download: String(download)
   });
-  const response = await fetch(`/api/resume-url?${params.toString()}`);
+  const response = await fetch(`/api/resume-url?${params.toString()}`, {
+    credentials: "same-origin"
+  });
   return readJson<ResumeUrlResponse>(response);
+};
+
+export const fetchCurrentUser = async (): Promise<AuthResponse> => {
+  const response = await fetch("/api/auth/me", {
+    credentials: "same-origin"
+  });
+  return readJson<AuthResponse>(response);
+};
+
+export const logoutCurrentUser = async (): Promise<LogoutResponse> => {
+  const response = await fetch("/api/auth/logout", {
+    method: "POST",
+    credentials: "same-origin"
+  });
+  return readJson<LogoutResponse>(response);
 };

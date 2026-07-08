@@ -25,9 +25,22 @@ SUPABASE_SERVICE_ROLE_KEY=your-service-role-key
 SUPABASE_RESUME_BUCKET=resumes
 SUPABASE_DB_PASSWORD=your-db-password
 DATABASE_URL=postgresql://postgres:your-db-password@db.your-project-ref.supabase.co:5432/postgres
+GOOGLE_CLIENT_ID=your-google-oauth-client-id.apps.googleusercontent.com
+GOOGLE_CLIENT_SECRET=your-google-oauth-client-secret
+AUTH_SESSION_SECRET=generate-a-long-random-secret
+APP_BASE_URL=https://your-production-domain.com
 ```
 
 `SUPABASE_SERVICE_ROLE_KEY` must never be exposed in the browser. It is only read inside Vercel serverless functions.
+`GOOGLE_CLIENT_SECRET` and `AUTH_SESSION_SECRET` are also server-only Vercel environment variables.
+
+Google OAuth is handled directly by Vercel serverless functions, not Supabase Auth. In Google Cloud, configure this authorized redirect URI:
+
+```text
+https://your-production-domain.com/api/auth/google/callback
+```
+
+After the first Google login creates a row in `public.users`, set `is_admin = true` for the account that should manage the Admin Console.
 
 ## Supabase Setup
 
@@ -39,6 +52,7 @@ Run the SQL files in `supabase/migrations/` in order, or use `npm run db:migrate
 - HNSW cosine index
 - `match_candidates` RPC used by `/api/search`
 - `public.resume_field_config` table for the Admin Console field toggles
+- `public.users` table with `is_admin` for Google-authenticated admin control
 
 ## Commands
 

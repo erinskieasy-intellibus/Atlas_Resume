@@ -29,10 +29,17 @@ const run = async () => {
   try {
     const candidates = await client.query("select to_regclass('public.candidates') as table_name");
     const fieldConfig = await client.query("select count(*)::int as total from public.resume_field_config");
+    const users = await client.query("select to_regclass('public.users') as table_name");
+    const usersTable = users.rows[0].table_name;
+    const admins = usersTable
+      ? await client.query("select count(*)::int as total from public.users where is_admin = true")
+      : null;
     const bucket = await client.query("select count(*)::int as total from storage.buckets where id = 'resumes'");
 
     console.log(`candidates_table=${candidates.rows[0].table_name ?? "missing"}`);
     console.log(`field_config_rows=${fieldConfig.rows[0].total}`);
+    console.log(`users_table=${usersTable ?? "missing"}`);
+    console.log(`admin_users=${admins?.rows[0].total ?? "missing"}`);
     console.log(`resume_bucket_rows=${bucket.rows[0].total}`);
   } finally {
     await client.end();

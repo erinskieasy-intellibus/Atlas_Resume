@@ -10,6 +10,12 @@ export const json = (body: unknown, init: ResponseInit = {}) =>
 export const badRequest = (message: string, details?: unknown, phase?: string) =>
   json({ error: message, details, phase, status: 400 }, { status: 400 });
 
+export const unauthorized = (message = "Sign in with Google to continue.", phase = "auth_check") =>
+  json({ error: message, phase, status: 401 }, { status: 401 });
+
+export const forbidden = (message = "Admin access is required.", phase = "admin_check") =>
+  json({ error: message, phase, status: 403 }, { status: 403 });
+
 export const methodNotAllowed = (allowed: string[]) =>
   json(
     {

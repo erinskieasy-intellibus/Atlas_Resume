@@ -381,6 +381,84 @@ button:focus-visible {
   white-space: nowrap;
 }
 
+.header-actions {
+  display: inline-flex;
+  align-items: center;
+  justify-self: end;
+  gap: 8px;
+  min-width: 0;
+}
+
+.login-button,
+.account-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 30px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: #ffffff;
+}
+
+.login-button {
+  padding: 0 10px;
+  color: var(--ink);
+  font-weight: 700;
+}
+
+.account-chip {
+  max-width: 320px;
+  padding: 2px 4px 2px 6px;
+}
+
+.account-chip img,
+.account-chip > span {
+  width: 22px;
+  height: 22px;
+  flex: 0 0 auto;
+  border-radius: 999px;
+}
+
+.account-chip img {
+  object-fit: cover;
+}
+
+.account-chip > span {
+  display: inline-grid;
+  place-items: center;
+  color: white;
+  background: #111827;
+  font-size: 11px;
+  font-weight: 800;
+}
+
+.account-chip strong {
+  min-width: 0;
+  max-width: 150px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+}
+
+.account-chip em {
+  font-style: normal;
+  color: var(--blue);
+  font-size: 11px;
+  font-weight: 800;
+}
+
+.account-chip button {
+  display: inline-grid;
+  width: 24px;
+  height: 24px;
+  place-items: center;
+  border: 0;
+  border-radius: 999px;
+  color: var(--muted);
+  background: #f4f5f7;
+}
+
 .activity-notice {
   display: grid;
   grid-template-columns: 16px minmax(0, 1fr);
@@ -538,6 +616,68 @@ button:focus-visible {
 
 .admin-layout {
   grid-template-columns: minmax(0, 1fr);
+}
+
+.auth-layout {
+  display: grid;
+  min-height: 420px;
+  place-items: center;
+  margin: 0 16px 16px;
+}
+
+.auth-panel {
+  display: grid;
+  width: min(100%, 420px);
+  justify-items: center;
+  gap: 10px;
+  padding: 32px;
+  text-align: center;
+}
+
+.auth-mark {
+  display: grid;
+  width: 48px;
+  height: 48px;
+  place-items: center;
+  border-radius: 50%;
+  color: white;
+  background: var(--blue);
+}
+
+.auth-mark.muted {
+  color: var(--ink);
+  background: #edf0f4;
+}
+
+.auth-panel h2 {
+  margin: 0;
+  font-size: 20px;
+}
+
+.auth-panel p {
+  max-width: 320px;
+  margin: 0;
+  color: var(--muted);
+  line-height: 1.5;
+}
+
+.auth-action {
+  width: 100%;
+  margin: 10px 0 0;
+}
+
+.secondary-action {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 32px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  color: var(--ink);
+  background: #ffffff;
+  padding: 0 12px;
+  font-weight: 700;
 }
 
 .side-stack {
@@ -1454,6 +1594,16 @@ select:focus {
 
   .dashboard-header > strong {
     justify-self: start;
+  }
+
+  .header-actions {
+    justify-self: stretch;
+    justify-content: space-between;
+  }
+
+  .account-chip,
+  .status-pill {
+    max-width: min(100%, 320px);
   }
 
   .command-bar {

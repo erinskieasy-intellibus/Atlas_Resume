@@ -18,10 +18,20 @@ export const getSupabaseConfig = () => ({
   resumeBucket: process.env.SUPABASE_RESUME_BUCKET || "resumes"
 });
 
+export const getAuthConfig = () => ({
+  googleClientId: readEnv("GOOGLE_CLIENT_ID"),
+  googleClientSecret: readEnv("GOOGLE_CLIENT_SECRET"),
+  sessionSecret: readEnv("AUTH_SESSION_SECRET"),
+  appBaseUrl: process.env.APP_BASE_URL?.replace(/\/$/, "")
+});
+
 export const getMissingEnv = () =>
   [
     "OPENAI_API_KEY",
     "SUPABASE_URL",
     "SUPABASE_SERVICE_ROLE_KEY",
-    "SUPABASE_RESUME_BUCKET"
+    "SUPABASE_RESUME_BUCKET",
+    "GOOGLE_CLIENT_ID",
+    "GOOGLE_CLIENT_SECRET",
+    "AUTH_SESSION_SECRET"
   ].filter((name) => !process.env[name]);

@@ -3,6 +3,7 @@ import {
   mergeFieldConfig,
   type ResumeFieldConfig
 } from "../../shared/fieldConfig.js";
+import { requireAdminUser } from "../lib/auth.js";
 import { getResumeFieldConfig, saveResumeFieldConfig } from "../lib/fieldConfigStore.js";
 import { badRequest, json, methodNotAllowed, serverError } from "../lib/http.js";
 
@@ -27,10 +28,13 @@ const normalizeIncomingFields = (fields: ResumeFieldConfig[]): ResumeFieldConfig
       }))
   );
 
-export async function GET() {
+export async function GET(request: Request) {
   const phase = "field_config_fetch";
 
   try {
+    const user = await requireAdminUser(request);
+    if (user instanceof Response) return user;
+
     return json({
       fields: await getResumeFieldConfig()
     });
@@ -43,6 +47,9 @@ export async function PUT(request: Request) {
   let phase = "parse_request";
 
   try {
+    const user = await requireAdminUser(request);
+    if (user instanceof Response) return user;
+
     const body = (await request.json()) as SaveFieldConfigRequest;
 
     if (!Array.isArray(body.fields)) {
@@ -63,7 +70,7 @@ export async function PUT(request: Request) {
 
 export default {
   fetch(request: Request) {
-    if (request.method === "GET") return GET();
+    if (request.method === "GET") return GET(request);
     if (request.method === "PUT") return PUT(request);
     return methodNotAllowed(["GET", "PUT"]);
   }
