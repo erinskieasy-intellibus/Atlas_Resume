@@ -1,9 +1,11 @@
 import type { CandidateProfile, StoredCandidate } from "../../shared/candidate";
 import type { ResumeFieldConfig } from "../../shared/fieldConfig";
+import type { JobPosting, JobPostingInput } from "../../shared/jobPosting";
 
 export interface ExtractResponse {
   profile: CandidateProfile;
   fieldConfig?: ResumeFieldConfig[];
+  job: JobPosting;
   file: {
     name: string;
     type: string;
@@ -28,6 +30,22 @@ export interface ResumeUrlResponse {
   url: string;
   fileName: string | null;
   expiresIn: number;
+}
+
+export interface CaptchaConfigResponse {
+  siteKey: string;
+}
+
+export interface JobPostingsResponse {
+  jobs: JobPosting[];
+}
+
+export interface JobPostingResponse {
+  job: JobPosting;
+}
+
+export interface IntakeContextResponse {
+  job: JobPosting;
 }
 
 export interface AuthUser {
@@ -117,9 +135,16 @@ const assertFieldConfigResponse = (data: FieldConfigResponse): FieldConfigRespon
   return data;
 };
 
-export const extractResume = async (file: File): Promise<ExtractResponse> => {
+export const extractResume = async (
+  file: File,
+  options: { jobPostingId: string; turnstileToken?: string }
+): Promise<ExtractResponse> => {
   const form = new FormData();
   form.append("resume", file);
+  form.append("jobPostingId", options.jobPostingId);
+  if (options.turnstileToken) {
+    form.append("turnstileToken", options.turnstileToken);
+  }
 
   const response = await fetch("/api/extract", {
     method: "POST",
@@ -129,10 +154,18 @@ export const extractResume = async (file: File): Promise<ExtractResponse> => {
   return readJson<ExtractResponse>(response);
 };
 
-export const saveCandidate = async (file: File, profile: CandidateProfile): Promise<SaveResponse> => {
+export const saveCandidate = async (
+  file: File,
+  profile: CandidateProfile,
+  options: { jobPostingId: string; turnstileToken?: string }
+): Promise<SaveResponse> => {
   const form = new FormData();
   form.append("resume", file);
   form.append("profile", JSON.stringify(profile));
+  form.append("jobPostingId", options.jobPostingId);
+  if (options.turnstileToken) {
+    form.append("turnstileToken", options.turnstileToken);
+  }
 
   const response = await fetch("/api/candidates", {
     method: "POST",
@@ -142,7 +175,7 @@ export const saveCandidate = async (file: File, profile: CandidateProfile): Prom
   return readJson<SaveResponse>(response);
 };
 
-export const searchCandidates = async (query: string): Promise<SearchResponse> => {
+export const searchCandidates = async (query: string, jobPostingId?: string | null): Promise<SearchResponse> => {
   const response = await fetch("/api/search", {
     method: "POST",
     credentials: "same-origin",
@@ -152,7 +185,8 @@ export const searchCandidates = async (query: string): Promise<SearchResponse> =
     body: JSON.stringify({
       query,
       matchCount: 8,
-      threshold: 0.2
+      threshold: 0.2,
+      jobPostingId: jobPostingId || null
     })
   });
 
@@ -201,4 +235,41 @@ export const logoutCurrentUser = async (): Promise<LogoutResponse> => {
     credentials: "same-origin"
   });
   return readJson<LogoutResponse>(response);
+};
+
+export const fetchCaptchaConfig = async (): Promise<CaptchaConfigResponse> => {
+  const response = await fetch("/api/captcha-config");
+  return readJson<CaptchaConfigResponse>(response);
+};
+
+export const fetchJobPostings = async (): Promise<JobPostingsResponse> => {
+  const response = await fetch("/api/job-postings", {
+    credentials: "same-origin"
+  });
+  return readJson<JobPostingsResponse>(response);
+};
+
+export const saveJobPosting = async (
+  input: JobPostingInput,
+  id?: string | null
+): Promise<JobPostingResponse> => {
+  const response = await fetch("/api/job-postings", {
+    method: id ? "PUT" : "POST",
+    credentials: "same-origin",
+    headers: {
+      "Content-Type": "application/json"
+    },
+    body: JSON.stringify({
+      id,
+      ...input
+    })
+  });
+
+  return readJson<JobPostingResponse>(response);
+};
+
+export const fetchIntakeContext = async (jobId: string): Promise<IntakeContextResponse> => {
+  const params = new URLSearchParams({ jobId });
+  const response = await fetch(`/api/intake-context?${params.toString()}`);
+  return readJson<IntakeContextResponse>(response);
 };

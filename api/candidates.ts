@@ -6,6 +6,8 @@ import { createCandidateEmbedding } from "./lib/openai.js";
 import { createSupabaseAdmin } from "./lib/supabaseAdmin.js";
 import { assertAllowedResume, safeResumeFileName } from "./lib/resumeText.js";
 import { badRequest, json, methodNotAllowed, serverError } from "./lib/http.js";
+import { requireCaptchaForAnonymousRequest } from "./lib/captcha.js";
+import { getOpenJobPosting, UUID_PATTERN } from "./lib/jobPostings.js";
 
 export async function POST(request: Request) {
   let uploadedPath = "";
@@ -15,6 +17,22 @@ export async function POST(request: Request) {
     const form = await request.formData();
     const file = form.get("resume");
     const profileValue = form.get("profile");
+    const jobPostingValue = form.get("jobPostingId");
+    const jobPostingId = typeof jobPostingValue === "string" ? jobPostingValue.trim() : "";
+
+    if (!jobPostingId) {
+      return badRequest("Select an open job posting before saving a resume.", undefined, "job_required");
+    }
+
+    if (!UUID_PATTERN.test(jobPostingId)) {
+      return badRequest("Valid job posting id is required.", undefined, "job_validate");
+    }
+
+    phase = "job_lookup";
+    const job = await getOpenJobPosting(jobPostingId);
+    if (!job) {
+      return badRequest("This job posting is not open.", undefined, phase);
+    }
 
     if (!(file instanceof File)) {
       return badRequest("Attach a resume file using the `resume` form field.", undefined, phase);
@@ -26,6 +44,9 @@ export async function POST(request: Request) {
 
     phase = "validate_file";
     assertAllowedResume(file);
+
+    const captchaError = await requireCaptchaForAnonymousRequest(request, form);
+    if (captchaError) return captchaError;
 
     phase = "field_config";
     const fieldConfig = await getResumeFieldConfig();
@@ -87,10 +108,11 @@ export async function POST(request: Request) {
         resume_path: uploadedPath,
         resume_file_name: file.name,
         resume_mime_type: file.type || null,
-        resume_size: file.size
+        resume_size: file.size,
+        job_posting_id: job.id
       })
       .select(
-        "id, full_name, headline, current_title, seniority, years_experience, location, email, phone, desired_roles, industries, skills, management_scope, education, certifications, extracted_profile, resume_file_name, resume_path, created_at"
+        "id, full_name, headline, current_title, seniority, years_experience, location, email, phone, desired_roles, industries, skills, management_scope, education, certifications, extracted_profile, resume_file_name, resume_path, job_posting_id, created_at"
       )
       .single();
 

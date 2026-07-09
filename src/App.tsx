@@ -8,6 +8,7 @@ import {
   ChevronRight,
   ChevronsUpDown,
   Command,
+  Copy,
   Database,
   Download,
   ExternalLink,
@@ -52,14 +53,25 @@ import {
   type ResumeFieldConfig
 } from "../shared/fieldConfig";
 import {
+  JOB_POSTING_STATUSES,
+  emptyJobPostingInput,
+  type JobPosting,
+  type JobPostingInput,
+  type JobPostingStatus
+} from "../shared/jobPosting";
+import {
   ApiError,
   type AuthUser,
   extractResume,
+  fetchCaptchaConfig,
   fetchFieldConfig,
   fetchCurrentUser,
+  fetchIntakeContext,
+  fetchJobPostings,
   fetchResumeUrl,
   logoutCurrentUser,
   saveCandidate,
+  saveJobPosting,
   searchCandidates,
   updateFieldConfig
 } from "./lib/api";
@@ -94,6 +106,59 @@ interface PaletteCommand {
   icon: LucideIcon;
   run: () => void;
 }
+
+interface TurnstileRenderOptions {
+  sitekey: string;
+  theme?: "auto" | "light" | "dark";
+  size?: "normal" | "compact" | "flexible";
+  action?: string;
+  callback?: (token: string) => void;
+  "error-callback"?: (code: string) => void;
+  "expired-callback"?: () => void;
+}
+
+interface TurnstileApi {
+  render: (container: HTMLElement, options: TurnstileRenderOptions) => string;
+  reset: (widgetId?: string) => void;
+  remove: (widgetId: string) => void;
+}
+
+declare global {
+  interface Window {
+    turnstile?: TurnstileApi;
+  }
+}
+
+let turnstileScriptPromise: Promise<TurnstileApi> | null = null;
+
+const loadTurnstile = (): Promise<TurnstileApi> => {
+  if (window.turnstile) return Promise.resolve(window.turnstile);
+  if (turnstileScriptPromise) return turnstileScriptPromise;
+
+  turnstileScriptPromise = new Promise((resolve, reject) => {
+    const existing = document.getElementById("atlas-turnstile-script") as HTMLScriptElement | null;
+    const script = existing ?? document.createElement("script");
+
+    script.id = "atlas-turnstile-script";
+    script.src = "https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit";
+    script.async = true;
+    script.defer = true;
+    script.onload = () => {
+      if (window.turnstile) {
+        resolve(window.turnstile);
+      } else {
+        reject(new Error("Turnstile loaded without exposing the widget API."));
+      }
+    };
+    script.onerror = () => reject(new Error("Turnstile script failed to load."));
+
+    if (!existing) {
+      document.head.append(script);
+    }
+  });
+
+  return turnstileScriptPromise;
+};
 
 const currencyFormatter = new Intl.NumberFormat("en-US", {
   maximumFractionDigits: 0
@@ -270,6 +335,120 @@ const InlineLoader = ({ label, detail }: { label: string; detail: string }) => (
   </div>
 );
 
+const CaptchaWidget = ({
+  siteKey,
+  resetSignal,
+  onTokenChange,
+  onError
+}: {
+  siteKey: string;
+  resetSignal: number;
+  onTokenChange: (token: string) => void;
+  onError: (message: string) => void;
+}) => {
+  const containerRef = useRef<HTMLDivElement | null>(null);
+  const widgetIdRef = useRef<string | null>(null);
+  const callbacksRef = useRef({ onTokenChange, onError });
+
+  useEffect(() => {
+    callbacksRef.current = { onTokenChange, onError };
+  }, [onTokenChange, onError]);
+
+  useEffect(() => {
+    let cancelled = false;
+
+    const renderWidget = async () => {
+      if (!containerRef.current) return;
+
+      try {
+        const turnstile = await loadTurnstile();
+        if (cancelled || !containerRef.current) return;
+
+        widgetIdRef.current = turnstile.render(containerRef.current, {
+          sitekey: siteKey,
+          theme: "auto",
+          size: "flexible",
+          action: "resume-intake",
+          callback: (token) => callbacksRef.current.onTokenChange(token),
+          "expired-callback": () => callbacksRef.current.onTokenChange(""),
+          "error-callback": (code) => {
+            callbacksRef.current.onTokenChange("");
+            callbacksRef.current.onError(`Verification challenge failed: ${code}`);
+          }
+        });
+      } catch (error) {
+        callbacksRef.current.onTokenChange("");
+        callbacksRef.current.onError(error instanceof Error ? error.message : "Verification challenge failed to load.");
+      }
+    };
+
+    void renderWidget();
+
+    return () => {
+      cancelled = true;
+      if (widgetIdRef.current && window.turnstile) {
+        window.turnstile.remove(widgetIdRef.current);
+        widgetIdRef.current = null;
+      }
+    };
+  }, [siteKey]);
+
+  useEffect(() => {
+    if (widgetIdRef.current && window.turnstile) {
+      window.turnstile.reset(widgetIdRef.current);
+      callbacksRef.current.onTokenChange("");
+    }
+  }, [resetSignal]);
+
+  return <div ref={containerRef} className="turnstile-container" />;
+};
+
+const ApplicantVerification = ({
+  required,
+  siteKey,
+  status,
+  resetSignal,
+  onTokenChange,
+  onError
+}: {
+  required: boolean;
+  siteKey: string;
+  status: AsyncStatus;
+  resetSignal: number;
+  onTokenChange: (token: string) => void;
+  onError: (message: string) => void;
+}) => {
+  if (!required) return null;
+
+  if (status === "working") {
+    return <InlineLoader label="Loading verification" detail="Preparing the applicant verification challenge." />;
+  }
+
+  if (status === "error" || !siteKey) {
+    return (
+      <div className="captcha-box captcha-error" role="alert">
+        <ShieldCheck size={16} />
+        <span>Applicant verification is unavailable. Check the Turnstile environment variables.</span>
+      </div>
+    );
+  }
+
+  return (
+    <div className="captcha-box">
+      <div>
+        <strong>Applicant verification</strong>
+        <span>Complete this check before processing the resume.</span>
+      </div>
+      <CaptchaWidget
+        siteKey={siteKey}
+        resetSignal={resetSignal}
+        onTokenChange={onTokenChange}
+        onError={onError}
+      />
+    </div>
+  );
+};
+
 const LoginGate = ({
   title,
   body,
@@ -411,6 +590,7 @@ const CandidateDetailPanel = ({
       </div>
 
       <div className="chip-row detail-chips">
+        {candidate.job_title && <span>{candidate.job_title}</span>}
         {candidate.seniority && <span>{candidate.seniority}</span>}
         {candidate.location && <span>{candidate.location}</span>}
         {industries.slice(0, 4).map((industry) => (
@@ -494,6 +674,17 @@ function App() {
   const [activityLog, setActivityLog] = useState<ActivityEvent[]>([]);
   const [authStatus, setAuthStatus] = useState<AuthStatus>("loading");
   const [currentUser, setCurrentUser] = useState<AuthUser | null>(null);
+  const [captchaSiteKey, setCaptchaSiteKey] = useState("");
+  const [captchaStatus, setCaptchaStatus] = useState<AsyncStatus>("idle");
+  const [captchaToken, setCaptchaToken] = useState("");
+  const [captchaResetSignal, setCaptchaResetSignal] = useState(0);
+  const [jobs, setJobs] = useState<JobPosting[]>([]);
+  const [jobsStatus, setJobsStatus] = useState<AsyncStatus>("idle");
+  const [jobForm, setJobForm] = useState<JobPostingInput>(emptyJobPostingInput);
+  const [editingJobId, setEditingJobId] = useState<string | null>(null);
+  const [searchJobPostingId, setSearchJobPostingId] = useState("");
+  const [activeIntakeJob, setActiveIntakeJob] = useState<JobPosting | null>(null);
+  const [intakeJobStatus, setIntakeJobStatus] = useState<AsyncStatus>("idle");
 
   const profileCompleteness = useMemo(() => {
     const checks = [
@@ -511,12 +702,19 @@ function App() {
   const activeFieldCount = useMemo(() => fieldConfig.filter((field) => field.enabled).length, [fieldConfig]);
   const isAuthenticated = Boolean(currentUser);
   const isAdmin = Boolean(currentUser?.isAdmin);
+  const requiresCaptcha = !isAuthenticated;
+  const openJobs = useMemo(() => jobs.filter((job) => job.status === "open"), [jobs]);
+  const selectedSearchJob = jobs.find((job) => job.id === searchJobPostingId) ?? null;
+  const scopeLabel = selectedSearchJob?.title || "All Candidates";
   const isWorking =
     extractStatus === "working" ||
     saveStatus === "working" ||
     searchStatus === "working" ||
     resumeUrlStatus === "working" ||
-    configStatus === "working";
+    configStatus === "working" ||
+    jobsStatus === "working" ||
+    intakeJobStatus === "working" ||
+    captchaStatus === "working";
   const currentResumeName = uploadFile?.name || reviewFile?.name || savedCandidate?.resume_file_name || "";
   const pipelineStages = useMemo<PipelineStage[]>(() => {
     const hasResume = Boolean(uploadFile || reviewFile || savedCandidate);
@@ -591,6 +789,92 @@ function App() {
     setStatusMessage(message);
   };
 
+  const resetCaptcha = () => {
+    setCaptchaToken("");
+    setCaptchaResetSignal((value) => value + 1);
+  };
+
+  const buildIntakeLink = (jobId: string) => {
+    const url = new URL(window.location.origin);
+    url.searchParams.set("jobId", jobId);
+    return url.toString();
+  };
+
+  const hydrateJobForm = (job: JobPosting) => {
+    setEditingJobId(job.id);
+    setJobForm({
+      title: job.title,
+      shortDescription: job.shortDescription,
+      externalPostUrl: job.externalPostUrl ?? "",
+      status: job.status
+    });
+  };
+
+  useEffect(() => {
+    let cancelled = false;
+
+    const loadCaptchaConfig = async () => {
+      setCaptchaStatus("working");
+
+      try {
+        const result = await fetchCaptchaConfig();
+        if (!cancelled) {
+          setCaptchaSiteKey(result.siteKey);
+          setCaptchaStatus("done");
+        }
+      } catch (error) {
+        if (!cancelled) {
+          setCaptchaSiteKey("");
+          setCaptchaStatus("error");
+          const { message, ...meta } = getErrorActivity(error, "Applicant verification is unavailable.");
+          recordActivity("Applicant verification", "error", message, meta);
+        }
+      }
+    };
+
+    void loadCaptchaConfig();
+
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const jobId = params.get("jobId")?.trim();
+    if (!jobId) return;
+
+    let cancelled = false;
+
+    const loadIntakeContext = async () => {
+      setIntakeJobStatus("working");
+      recordActivity("Job context", "working", "Loading the job attached to this application link.");
+
+      try {
+        const result = await fetchIntakeContext(jobId);
+        if (!cancelled) {
+          setActiveIntakeJob(result.job);
+          setIntakeJobStatus("done");
+          setActiveTab("intake");
+          recordActivity("Job context", "done", `Application linked to ${result.job.title}.`);
+        }
+      } catch (error) {
+        if (!cancelled) {
+          setActiveIntakeJob(null);
+          setIntakeJobStatus("error");
+          const { message, ...meta } = getErrorActivity(error, "This application link is not available.");
+          recordActivity("Job context", "error", message, meta);
+        }
+      }
+    };
+
+    void loadIntakeContext();
+
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
   useEffect(() => {
     let cancelled = false;
 
@@ -648,6 +932,41 @@ function App() {
       cancelled = true;
     };
   }, []);
+
+  useEffect(() => {
+    if (!isAuthenticated) {
+      setJobs([]);
+      setJobsStatus("idle");
+      setSearchJobPostingId("");
+      return;
+    }
+
+    let cancelled = false;
+
+    const loadJobs = async () => {
+      setJobsStatus("working");
+
+      try {
+        const result = await fetchJobPostings();
+        if (!cancelled) {
+          setJobs(result.jobs);
+          setJobsStatus("done");
+        }
+      } catch (error) {
+        if (!cancelled) {
+          setJobsStatus("error");
+          const { message, ...meta } = getErrorActivity(error, "Job postings failed to load.");
+          recordActivity("Job postings", "error", message, meta);
+        }
+      }
+    };
+
+    void loadJobs();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [isAuthenticated]);
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
@@ -723,6 +1042,9 @@ function App() {
       setCurrentUser(null);
       setAuthStatus("anonymous");
       setActiveTab("intake");
+      if (!new URLSearchParams(window.location.search).get("jobId")) {
+        setActiveIntakeJob(null);
+      }
       recordActivity("Google sign-in", "done", "Signed out.");
     } catch (error) {
       setAuthStatus(currentUser ? "authenticated" : "anonymous");
@@ -732,21 +1054,39 @@ function App() {
   };
 
   const handleExtract = async () => {
+    if (!activeIntakeJob) {
+      setExtractStatus("error");
+      recordActivity("Job context", "error", "Select an open job posting before processing a resume.");
+      return;
+    }
+
     if (!uploadFile) {
       setExtractStatus("error");
       recordActivity("Resume extraction", "error", "Choose a resume file first.");
       return;
     }
 
+    if (requiresCaptcha && !captchaToken) {
+      setExtractStatus("error");
+      recordActivity("Applicant verification", "error", "Complete the verification challenge before extraction.");
+      return;
+    }
+
     const fileForReview = uploadFile;
+    const jobForReview = activeIntakeJob;
+    const tokenForRequest = requiresCaptcha ? captchaToken : undefined;
     setExtractStatus("working");
-    recordActivity("Resume extraction", "working", "Parsing the resume and extracting candidate details with AI.");
+    recordActivity("Resume extraction", "working", `Processing resume for ${jobForReview.title}.`);
 
     try {
-      const result = await extractResume(fileForReview);
+      const result = await extractResume(fileForReview, {
+        jobPostingId: jobForReview.id,
+        turnstileToken: tokenForRequest
+      });
       if (result.fieldConfig) {
         setFieldConfig(mergeFieldConfig(result.fieldConfig));
       }
+      setActiveIntakeJob(result.job);
       setReviewFile(fileForReview);
       setUploadFile(null);
       if (fileInputRef.current) {
@@ -760,23 +1100,47 @@ function App() {
       setExtractStatus("error");
       const { message, ...meta } = getErrorActivity(error, "Extraction failed.");
       recordActivity("Resume extraction", "error", message, meta);
+    } finally {
+      if (requiresCaptcha) {
+        resetCaptcha();
+      }
     }
   };
 
   const handleSave = async () => {
+    if (!activeIntakeJob) {
+      setSaveStatus("error");
+      recordActivity("Job context", "error", "Select an open job posting before saving a resume.");
+      return;
+    }
+
     if (!reviewFile) {
       setSaveStatus("error");
       recordActivity("Candidate save", "error", "The original resume file is required for Supabase Storage.");
       return;
     }
 
+    if (requiresCaptcha && !captchaToken) {
+      setSaveStatus("error");
+      recordActivity("Applicant verification", "error", "Complete the verification challenge before saving.");
+      return;
+    }
+
+    const tokenForRequest = requiresCaptcha ? captchaToken : undefined;
     setSaveStatus("working");
     recordActivity("Candidate save", "working", "Saving the resume, profile, and vector embedding.");
 
     try {
-      const result = await saveCandidate(reviewFile, profile);
-      setSavedCandidate(result.candidate);
-      setSelectedCandidate(result.candidate);
+      const result = await saveCandidate(reviewFile, profile, {
+        jobPostingId: activeIntakeJob.id,
+        turnstileToken: tokenForRequest
+      });
+      const candidateWithJob = {
+        ...result.candidate,
+        job_title: activeIntakeJob.title
+      };
+      setSavedCandidate(candidateWithJob);
+      setSelectedCandidate(candidateWithJob);
       setReviewFile(null);
       setSaveStatus("done");
       recordActivity("Candidate save", "done", "Candidate saved to Supabase.");
@@ -785,11 +1149,25 @@ function App() {
       setSaveStatus("error");
       const { message, ...meta } = getErrorActivity(error, "Save failed.");
       recordActivity("Candidate save", "error", message, meta);
+    } finally {
+      if (requiresCaptcha) {
+        resetCaptcha();
+      }
     }
   };
 
   const handleSelectedFile = (file: File | null) => {
     if (!file) return;
+
+    if (!activeIntakeJob) {
+      setUploadFile(null);
+      setExtractStatus("error");
+      recordActivity("Job context", "error", "Select an open job posting before choosing a resume.");
+      if (fileInputRef.current) {
+        fileInputRef.current.value = "";
+      }
+      return;
+    }
 
     if (!isAllowedResumeFile(file)) {
       setUploadFile(null);
@@ -809,6 +1187,7 @@ function App() {
     setExtractStatus("idle");
     setSaveStatus("idle");
     setResumeUrlStatus("idle");
+    resetCaptcha();
     recordActivity("Resume upload", "done", `${file.name} is ready for extraction.`);
   };
 
@@ -833,10 +1212,16 @@ function App() {
     }
 
     setSearchStatus("working");
-    recordActivity("Candidate search", "working", "Generating a query embedding and searching candidate vectors.");
+    recordActivity(
+      "Candidate search",
+      "working",
+      selectedSearchJob
+        ? `Searching candidate vectors for ${selectedSearchJob.title}.`
+        : "Generating a query embedding and searching candidate vectors."
+    );
 
     try {
-      const result = await searchCandidates(searchQuery);
+      const result = await searchCandidates(searchQuery, searchJobPostingId || null);
       setSearchResults(result.results);
       setSelectedCandidate(result.results[0] ?? null);
       setSearchStatus("done");
@@ -845,6 +1230,53 @@ function App() {
       setSearchStatus("error");
       const { message, ...meta } = getErrorActivity(error, "Search failed.");
       recordActivity("Candidate search", "error", message, meta);
+    }
+  };
+
+  const handleNewJob = () => {
+    setEditingJobId(null);
+    setJobForm(emptyJobPostingInput());
+  };
+
+  const handleJobSave = async () => {
+    if (!isAdmin) {
+      setJobsStatus("error");
+      recordActivity("Job postings", "error", "Admin access is required to save job postings.");
+      return;
+    }
+
+    if (!jobForm.title.trim()) {
+      setJobsStatus("error");
+      recordActivity("Job postings", "error", "Job title is required.");
+      return;
+    }
+
+    setJobsStatus("working");
+    recordActivity("Job postings", "working", editingJobId ? "Updating job posting." : "Creating job posting.");
+
+    try {
+      const result = await saveJobPosting(jobForm, editingJobId);
+      setJobs((current) => {
+        const withoutSaved = current.filter((job) => job.id !== result.job.id);
+        return [result.job, ...withoutSaved];
+      });
+      hydrateJobForm(result.job);
+      setJobsStatus("done");
+      recordActivity("Job postings", "done", `${result.job.title} is ready for intake links.`);
+    } catch (error) {
+      setJobsStatus("error");
+      const { message, ...meta } = getErrorActivity(error, "Job posting failed to save.");
+      recordActivity("Job postings", "error", message, meta);
+    }
+  };
+
+  const handleCopyIntakeLink = async (job: JobPosting) => {
+    try {
+      await navigator.clipboard.writeText(buildIntakeLink(job.id));
+      recordActivity("Intake link", "done", `Copied application link for ${job.title}.`);
+    } catch (error) {
+      const { message, ...meta } = getErrorActivity(error, "Could not copy the application link.");
+      recordActivity("Intake link", "error", message, meta);
     }
   };
 
@@ -1035,8 +1467,8 @@ function App() {
                   <ChevronRight size={16} />
                 </button>
               )}
-              <button className="scope-switch" type="button">
-                <span>All Candidates</span>
+              <button className="scope-switch" type="button" onClick={() => setActiveTab("search")}>
+                <span>{scopeLabel}</span>
                 <ChevronsUpDown size={16} />
               </button>
             </div>
@@ -1101,7 +1533,67 @@ function App() {
 
           <ActivityNotice event={currentActivity} />
 
-          {activeTab === "intake" && (
+          {activeTab === "intake" && !activeIntakeJob && !isAuthenticated && (
+            <LoginGate
+              title="Use a secure application link"
+              body="Resume submission is only available from an active job link. Sign in to choose an open job posting."
+              authStatus={authStatus}
+              onSignIn={handleSignIn}
+            />
+          )}
+
+          {activeTab === "intake" && !activeIntakeJob && isAuthenticated && (
+            <section className="panel-grid">
+              <div className="panel main-panel">
+                <div className="panel-heading">
+                  <div>
+                    <span className="eyebrow">Step 1</span>
+                    <h2>Choose job posting</h2>
+                  </div>
+                  <BriefcaseBusiness size={20} />
+                </div>
+
+                {jobsStatus === "working" && (
+                  <InlineLoader label="Loading jobs" detail="Finding open job postings for this intake." />
+                )}
+
+                <div className="job-picker-list">
+                  {jobsStatus !== "working" && openJobs.length === 0 && (
+                    <EmptyState title="No open jobs" body="Open a job posting in Admin Console before submitting resumes." />
+                  )}
+                  {openJobs.map((job) => (
+                    <button
+                      className="job-picker-row"
+                      key={job.id}
+                      type="button"
+                      onClick={() => {
+                        setActiveIntakeJob(job);
+                        recordActivity("Job context", "done", `Resume intake linked to ${job.title}.`);
+                      }}
+                    >
+                      <div>
+                        <strong>{job.title}</strong>
+                        <span>{job.shortDescription || "No description stored."}</span>
+                      </div>
+                      <ChevronRight size={16} />
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="panel">
+                <div className="panel-heading">
+                  <div>
+                    <span className="eyebrow">Pipeline</span>
+                    <h2>Resume processing stages</h2>
+                  </div>
+                </div>
+                <PipelineStages stages={pipelineStages} />
+              </div>
+            </section>
+          )}
+
+          {activeTab === "intake" && activeIntakeJob && (
             <section className="panel-grid">
               <div className="panel main-panel">
                 <div className="panel-heading">
@@ -1111,6 +1603,44 @@ function App() {
                   </div>
                   <FileText size={20} />
                 </div>
+
+                {intakeJobStatus === "working" && (
+                  <InlineLoader label="Loading job context" detail="Reading the posting attached to this application link." />
+                )}
+
+                {activeIntakeJob && (
+                  <div className="job-context-banner">
+                    <BriefcaseBusiness size={18} />
+                    <div>
+                      <span className="eyebrow">Applying for</span>
+                      <strong>{activeIntakeJob.title}</strong>
+                      <p>{activeIntakeJob.shortDescription || "No short description is stored for this job yet."}</p>
+                      {activeIntakeJob.externalPostUrl && (
+                        <a href={activeIntakeJob.externalPostUrl} target="_blank" rel="noreferrer">
+                          <ExternalLink size={14} />
+                          <span>View original post</span>
+                        </a>
+                      )}
+                      {isAuthenticated && !new URLSearchParams(window.location.search).get("jobId") && (
+                        <button
+                          className="inline-link-button"
+                          type="button"
+                          onClick={() => {
+                            setActiveIntakeJob(null);
+                            setUploadFile(null);
+                            setReviewFile(null);
+                            setProfile(emptyCandidateProfile());
+                            setExtractStatus("idle");
+                            setSaveStatus("idle");
+                          }}
+                        >
+                          <ChevronLeft size={14} />
+                          <span>Choose another job</span>
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                )}
 
                 <div
                   className={`dropzone ${isDragActive ? "dropzone-active" : ""}`}
@@ -1151,7 +1681,25 @@ function App() {
                   />
                 )}
 
-                <button className="primary-action" onClick={handleExtract} disabled={extractStatus === "working"}>
+                <ApplicantVerification
+                  required={requiresCaptcha}
+                  siteKey={captchaSiteKey}
+                  status={captchaStatus}
+                  resetSignal={captchaResetSignal}
+                  onTokenChange={setCaptchaToken}
+                  onError={(message) => {
+                    if (message.includes("script") || message.includes("loaded")) {
+                      setCaptchaStatus("error");
+                    }
+                    recordActivity("Applicant verification", "error", message);
+                  }}
+                />
+
+                <button
+                  className="primary-action"
+                  onClick={handleExtract}
+                  disabled={extractStatus === "working" || (requiresCaptcha && !captchaToken)}
+                >
                   {extractStatus === "working" ? <Loader2 className="spin" size={16} /> : <Sparkles size={16} />}
                   <span>{extractStatus === "working" ? "Extracting" : "Extract candidate profile"}</span>
                   <ArrowRight size={16} />
@@ -1178,7 +1726,11 @@ function App() {
                     <span className="eyebrow">Step 2</span>
                     <h2>Review profile</h2>
                   </div>
-                  <button className="save-action" onClick={handleSave} disabled={saveStatus === "working" || !profile.fullName}>
+                  <button
+                    className="save-action"
+                    onClick={handleSave}
+                    disabled={saveStatus === "working" || !profile.fullName || (requiresCaptcha && !captchaToken)}
+                  >
                     {saveStatus === "working" ? <Loader2 className="spin" size={16} /> : <Check size={16} />}
                     <span>{saveStatus === "working" ? "Saving" : "Confirm profile"}</span>
                   </button>
@@ -1190,6 +1742,30 @@ function App() {
                     detail="Uploading the resume, generating an embedding, and writing Supabase data."
                   />
                 )}
+
+                {activeIntakeJob && (
+                  <div className="job-context-banner compact">
+                    <BriefcaseBusiness size={16} />
+                    <div>
+                      <span className="eyebrow">Linked job</span>
+                      <strong>{activeIntakeJob.title}</strong>
+                    </div>
+                  </div>
+                )}
+
+                <ApplicantVerification
+                  required={requiresCaptcha}
+                  siteKey={captchaSiteKey}
+                  status={captchaStatus}
+                  resetSignal={captchaResetSignal}
+                  onTokenChange={setCaptchaToken}
+                  onError={(message) => {
+                    if (message.includes("script") || message.includes("loaded")) {
+                      setCaptchaStatus("error");
+                    }
+                    recordActivity("Applicant verification", "error", message);
+                  }}
+                />
 
                 <div className="form-grid">
                   {enabled("fullName") && (
@@ -1494,6 +2070,26 @@ function App() {
                   <Command size={20} />
                 </div>
 
+                {isAuthenticated && (
+                  <label className="scope-select">
+                    <span>Candidate scope</span>
+                    <select
+                      value={searchJobPostingId}
+                      onChange={(event) => {
+                        setSearchJobPostingId(event.target.value);
+                        setSelectedCandidate(null);
+                      }}
+                    >
+                      <option value="">All candidates</option>
+                      {jobs.map((job) => (
+                        <option key={job.id} value={job.id}>
+                          {job.title}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                )}
+
                 <div className="search-box">
                   <Search size={16} />
                   <input
@@ -1555,6 +2151,7 @@ function App() {
                             <span>{candidate.years_experience} yrs</span>
                           )}
                           {candidate.location && <span>{candidate.location}</span>}
+                          {candidate.job_title && <span>{candidate.job_title}</span>}
                           {candidate.industries?.slice(0, 3).map((industry) => <span key={industry}>{industry}</span>)}
                         </div>
                       </div>
@@ -1622,7 +2219,112 @@ function App() {
                 <div className="panel-heading">
                   <div>
                     <span className="eyebrow">Admin</span>
-                    <h2>Review extraction fields</h2>
+                    <h2>Recruiting setup</h2>
+                  </div>
+                  <Settings size={20} />
+                </div>
+
+                <div className="admin-section">
+                  <div className="section-heading">
+                    <div>
+                      <span className="eyebrow">Job postings</span>
+                      <h3>Application links</h3>
+                    </div>
+                    <button className="secondary-action" type="button" onClick={handleNewJob}>
+                      <Plus size={16} />
+                      <span>New job</span>
+                    </button>
+                  </div>
+
+                  <div className="job-admin-grid">
+                    <div className="job-form">
+                      <TextField
+                        label="Job title"
+                        value={jobForm.title}
+                        onChange={(value) => setJobForm((current) => ({ ...current, title: value }))}
+                        placeholder="Senior Operations Manager"
+                      />
+                      <TextAreaField
+                        label="Short job description"
+                        value={jobForm.shortDescription}
+                        onChange={(value) => setJobForm((current) => ({ ...current, shortDescription: value }))}
+                        placeholder="Brief context shown to applicants before they upload a resume."
+                      />
+                      <TextField
+                        label="LinkedIn or social post URL"
+                        value={jobForm.externalPostUrl}
+                        onChange={(value) => setJobForm((current) => ({ ...current, externalPostUrl: value }))}
+                        placeholder="https://www.linkedin.com/posts/..."
+                      />
+                      <label className="field">
+                        <span>Status</span>
+                        <select
+                          value={jobForm.status}
+                          onChange={(event) =>
+                            setJobForm((current) => ({
+                              ...current,
+                              status: event.target.value as JobPostingStatus
+                            }))
+                          }
+                        >
+                          {JOB_POSTING_STATUSES.map((status) => (
+                            <option key={status} value={status}>
+                              {status}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+
+                      <div className="job-form-actions">
+                        <button className="save-action" type="button" onClick={handleJobSave} disabled={jobsStatus === "working"}>
+                          {jobsStatus === "working" ? <Loader2 className="spin" size={16} /> : <Check size={16} />}
+                          <span>{editingJobId ? "Update job" : "Create job"}</span>
+                        </button>
+                        {editingJobId && (
+                          <button
+                            className="secondary-action"
+                            type="button"
+                            onClick={() => {
+                              const job = jobs.find((item) => item.id === editingJobId);
+                              if (job) void handleCopyIntakeLink(job);
+                            }}
+                          >
+                            <Copy size={16} />
+                            <span>Copy link</span>
+                          </button>
+                        )}
+                      </div>
+                    </div>
+
+                    <div className="job-list" aria-label="Saved job postings">
+                      {jobsStatus === "working" && (
+                        <InlineLoader label="Syncing jobs" detail="Reading or saving job posting records." />
+                      )}
+                      {jobsStatus !== "working" && jobs.length === 0 && (
+                        <EmptyState title="No jobs yet" body="Create a posting to generate an application link." />
+                      )}
+                      {jobs.map((job) => (
+                        <button
+                          className={`job-row ${editingJobId === job.id ? "active" : ""}`}
+                          key={job.id}
+                          type="button"
+                          onClick={() => hydrateJobForm(job)}
+                        >
+                          <div>
+                            <strong>{job.title}</strong>
+                            <span>{job.shortDescription || "No description stored."}</span>
+                          </div>
+                          <em>{job.status}</em>
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+
+                <div className="section-heading extraction-heading">
+                  <div>
+                    <span className="eyebrow">Extraction fields</span>
+                    <h3>Review profile controls</h3>
                   </div>
                   <button
                     className="save-action"

@@ -4,6 +4,8 @@ Atlas Resumes is a Vite + React + TypeScript prototype for AI-assisted resume in
 
 ## What It Does
 
+- Require either a valid open job-specific intake link or Google sign-in before resume upload.
+- Block anonymous generic resume intake; every submitted resume must be tied to a real open job posting.
 - Upload PDF, DOCX, TXT, or Markdown resumes.
 - Extract structured candidate details with OpenAI.
 - Let a candidate or reviewer correct the extracted profile before saving.
@@ -29,10 +31,13 @@ GOOGLE_CLIENT_ID=your-google-oauth-client-id.apps.googleusercontent.com
 GOOGLE_CLIENT_SECRET=your-google-oauth-client-secret
 AUTH_SESSION_SECRET=generate-a-long-random-secret
 APP_BASE_URL=https://your-production-domain.com
+TURNSTILE_SITE_KEY=your-cloudflare-turnstile-site-key
+TURNSTILE_SECRET_KEY=your-cloudflare-turnstile-secret-key
 ```
 
 `SUPABASE_SERVICE_ROLE_KEY` must never be exposed in the browser. It is only read inside Vercel serverless functions.
 `GOOGLE_CLIENT_SECRET` and `AUTH_SESSION_SECRET` are also server-only Vercel environment variables.
+`TURNSTILE_SECRET_KEY` is server-only; `TURNSTILE_SITE_KEY` is returned by `/api/captcha-config` so the browser can render the public applicant verification widget.
 
 Google OAuth is handled directly by Vercel serverless functions, not Supabase Auth. In Google Cloud, configure this authorized redirect URI:
 
@@ -53,6 +58,7 @@ Run the SQL files in `supabase/migrations/` in order, or use `npm run db:migrate
 - `match_candidates` RPC used by `/api/search`
 - `public.resume_field_config` table for the Admin Console field toggles
 - `public.users` table with `is_admin` for Google-authenticated admin control
+- `public.job_postings` table and required `candidates.job_posting_id` for job-specific application links
 
 ## Commands
 

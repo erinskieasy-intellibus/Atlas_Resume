@@ -10,6 +10,9 @@ export const json = (body: unknown, init: ResponseInit = {}) =>
 export const badRequest = (message: string, details?: unknown, phase?: string) =>
   json({ error: message, details, phase, status: 400 }, { status: 400 });
 
+export const notFound = (message = "Record not found.", phase = "lookup") =>
+  json({ error: message, phase, status: 404 }, { status: 404 });
+
 export const unauthorized = (message = "Sign in with Google to continue.", phase = "auth_check") =>
   json({ error: message, phase, status: 401 }, { status: 401 });
 

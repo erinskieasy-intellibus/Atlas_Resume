@@ -1,7 +1,9 @@
 import { extractCandidateProfile } from "./lib/openai.js";
-import { extractResumeText } from "./lib/resumeText.js";
+import { assertAllowedResume, extractResumeText } from "./lib/resumeText.js";
 import { badRequest, json, methodNotAllowed, serverError } from "./lib/http.js";
 import { getResumeFieldConfig } from "./lib/fieldConfigStore.js";
+import { requireCaptchaForAnonymousRequest } from "./lib/captcha.js";
+import { getOpenJobPosting, UUID_PATTERN } from "./lib/jobPostings.js";
 
 export async function POST(request: Request) {
   let phase = "request_form";
@@ -9,10 +11,32 @@ export async function POST(request: Request) {
   try {
     const form = await request.formData();
     const file = form.get("resume");
+    const jobPostingValue = form.get("jobPostingId");
+    const jobPostingId = typeof jobPostingValue === "string" ? jobPostingValue.trim() : "";
+
+    if (!jobPostingId) {
+      return badRequest("Select an open job posting before processing a resume.", undefined, "job_required");
+    }
+
+    if (!UUID_PATTERN.test(jobPostingId)) {
+      return badRequest("Valid job posting id is required.", undefined, "job_validate");
+    }
+
+    phase = "job_lookup";
+    const job = await getOpenJobPosting(jobPostingId);
+    if (!job) {
+      return badRequest("This job posting is not open.", undefined, phase);
+    }
 
     if (!(file instanceof File)) {
       return badRequest("Attach a resume file using the `resume` form field.", undefined, phase);
     }
+
+    phase = "validate_file";
+    assertAllowedResume(file);
+
+    const captchaError = await requireCaptchaForAnonymousRequest(request, form);
+    if (captchaError) return captchaError;
 
     phase = "resume_parse";
     const text = await extractResumeText(file);
@@ -29,6 +53,7 @@ export async function POST(request: Request) {
     return json({
       profile,
       fieldConfig,
+      job,
       file: {
         name: file.name,
         type: file.type,

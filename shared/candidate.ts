@@ -85,6 +85,8 @@ export interface StoredCandidate {
   extracted_profile: CandidateProfile | null;
   resume_file_name: string | null;
   resume_path: string | null;
+  job_posting_id: string | null;
+  job_title?: string | null;
   similarity?: number;
   created_at?: string;
 }

@@ -25,6 +25,11 @@ export const getAuthConfig = () => ({
   appBaseUrl: process.env.APP_BASE_URL?.replace(/\/$/, "")
 });
 
+export const getTurnstileConfig = () => ({
+  siteKey: readEnv("TURNSTILE_SITE_KEY"),
+  secretKey: readEnv("TURNSTILE_SECRET_KEY")
+});
+
 export const getMissingEnv = () =>
   [
     "OPENAI_API_KEY",
@@ -33,5 +38,7 @@ export const getMissingEnv = () =>
     "SUPABASE_RESUME_BUCKET",
     "GOOGLE_CLIENT_ID",
     "GOOGLE_CLIENT_SECRET",
-    "AUTH_SESSION_SECRET"
+    "AUTH_SESSION_SECRET",
+    "TURNSTILE_SITE_KEY",
+    "TURNSTILE_SECRET_KEY"
   ].filter((name) => !process.env[name]);
