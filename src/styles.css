@@ -26,7 +26,7 @@ body {
   margin: 0;
   min-width: 320px;
   min-height: 100vh;
-  font-size: 13px;
+  font-size: 14px;
 }
 
 button,
@@ -85,6 +85,7 @@ button:focus-visible {
   height: 100vh;
   display: flex;
   flex-direction: column;
+  font-size: 13px;
   padding: 12px 12px 8px;
   border: 0;
   border-right: 1px solid var(--line);
@@ -410,74 +411,172 @@ button:focus-visible {
   min-width: 0;
 }
 
-.login-button,
-.account-chip {
+.login-button {
   display: inline-flex;
   align-items: center;
   gap: 8px;
-  min-height: 30px;
-  border: 1px solid var(--line);
-  border-radius: 999px;
-  background: #ffffff;
-}
-
-.login-button {
-  padding: 0 10px;
+  min-height: 32px;
+  padding: 0 12px;
+  border: 1px solid #dedede;
+  border-radius: var(--radius);
   color: var(--ink);
-  font-weight: 700;
+  background: #ffffff;
+  font-weight: 600;
+  transition: background 120ms ease;
 }
 
-.account-chip {
-  max-width: 320px;
-  padding: 2px 4px 2px 6px;
+.login-button:hover {
+  background: #f6f6f6;
 }
 
-.account-chip img,
-.account-chip > span {
-  width: 22px;
-  height: 22px;
+.account-menu-wrap {
+  position: relative;
+}
+
+.account-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 32px;
+  max-width: 240px;
+  padding: 0 8px 0 4px;
+  border: 1px solid #dedede;
+  border-radius: var(--radius);
+  background: #ffffff;
+  transition: background 120ms ease;
+}
+
+.account-button:hover {
+  background: #f6f6f6;
+}
+
+.account-button img,
+.account-button .account-avatar {
+  width: 24px;
+  height: 24px;
   flex: 0 0 auto;
   border-radius: 999px;
 }
 
-.account-chip img {
+.account-button img,
+.account-menu-head img {
   object-fit: cover;
 }
 
-.account-chip > span {
+.account-avatar {
   display: inline-grid;
   place-items: center;
   color: white;
   background: #111827;
   font-size: 11px;
-  font-weight: 800;
+  font-weight: 700;
 }
 
-.account-chip strong {
+.account-button strong {
   min-width: 0;
-  max-width: 150px;
+  max-width: 160px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
   font-size: 12px;
 }
 
-.account-chip em {
-  font-style: normal;
-  color: var(--blue);
-  font-size: 11px;
-  font-weight: 800;
+.account-button > svg {
+  flex: 0 0 auto;
+  color: var(--muted);
 }
 
-.account-chip button {
-  display: inline-grid;
-  width: 24px;
-  height: 24px;
-  place-items: center;
-  border: 0;
+.menu-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 29;
+}
+
+.account-menu {
+  position: absolute;
+  top: calc(100% + 4px);
+  right: 0;
+  z-index: 30;
+  width: 260px;
+  padding: 4px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: #ffffff;
+  box-shadow: 0 12px 32px rgba(17, 24, 39, 0.18);
+}
+
+.account-menu-head {
+  display: grid;
+  grid-template-columns: 32px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 4px;
+  padding: 8px;
+  border-bottom: 1px solid var(--line);
+}
+
+.account-menu-head img,
+.account-menu-head .account-avatar {
+  width: 32px;
+  height: 32px;
   border-radius: 999px;
+}
+
+.account-menu-head > div {
+  display: grid;
+  gap: 1px;
+  min-width: 0;
+}
+
+.account-menu-head > div strong,
+.account-menu-head > div span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.account-menu-head > div strong {
+  font-size: 13px;
+}
+
+.account-menu-head > div span {
   color: var(--muted);
-  background: #f4f5f7;
+  font-size: 12px;
+}
+
+.role-badge {
+  padding: 2px 8px;
+  border-radius: 999px;
+  color: var(--blue);
+  background: #edf6ff;
+  font-size: 11px;
+  font-style: normal;
+  font-weight: 700;
+}
+
+.account-menu > button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 32px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: var(--radius);
+  color: var(--ink);
+  background: transparent;
+  font-size: 13px;
+  font-weight: 500;
+  text-align: left;
+  transition: background 120ms ease;
+}
+
+.account-menu > button:hover {
+  background: #f6f6f6;
+}
+
+.account-menu > button svg {
+  color: var(--muted);
 }
 
 .activity-notice {
@@ -639,6 +738,77 @@ button:focus-visible {
   grid-template-columns: minmax(0, 1fr);
 }
 
+.auth-page {
+  display: grid;
+  min-height: 100vh;
+  align-content: center;
+  justify-items: center;
+  gap: 16px;
+  padding: 16px;
+  background: #fafafa;
+}
+
+.auth-page-brand {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 15px;
+  font-weight: 700;
+}
+
+.auth-card {
+  display: grid;
+  width: min(100%, 400px);
+  justify-items: center;
+  gap: 8px;
+  padding: 32px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: #ffffff;
+  text-align: center;
+}
+
+.auth-card h1 {
+  margin: 0;
+  font-size: 20px;
+}
+
+.auth-card p {
+  max-width: 320px;
+  margin: 0;
+  color: var(--muted);
+  line-height: 1.5;
+}
+
+.auth-back {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-top: 4px;
+  padding: 4px 8px;
+  border: 0;
+  border-radius: var(--radius);
+  color: var(--muted);
+  background: transparent;
+  font-weight: 600;
+}
+
+.auth-back:hover {
+  color: var(--ink);
+}
+
+.auth-footnote {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.auth-loading {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--muted);
+}
+
 .auth-layout {
   display: grid;
   min-height: 420px;
@@ -650,7 +820,7 @@ button:focus-visible {
   display: grid;
   width: min(100%, 420px);
   justify-items: center;
-  gap: 10px;
+  gap: 8px;
   padding: 32px;
   text-align: center;
 }
@@ -682,9 +852,33 @@ button:focus-visible {
   line-height: 1.5;
 }
 
-.auth-action {
+.google-signin-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
   width: 100%;
-  margin: 10px 0 0;
+  min-height: 40px;
+  margin: 8px 0 0;
+  padding: 0 12px;
+  border: 1px solid #dadce0;
+  border-radius: var(--radius);
+  color: #3c4043;
+  background: #ffffff;
+  font-size: 14px;
+  font-weight: 600;
+  transition:
+    background 120ms ease,
+    border-color 120ms ease;
+}
+
+.google-signin-button:hover {
+  border-color: #d2e3fc;
+  background: #f8fbff;
+}
+
+.google-signin-button svg {
+  flex: 0 0 auto;
 }
 
 .secondary-action {
@@ -1088,7 +1282,7 @@ button:focus-visible {
 }
 
 .field span {
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 700;
 }
 
@@ -1878,7 +2072,7 @@ select:focus {
     justify-content: space-between;
   }
 
-  .account-chip,
+  .account-button,
   .status-pill {
     max-width: min(100%, 320px);
   }

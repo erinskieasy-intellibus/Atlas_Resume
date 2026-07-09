@@ -4,6 +4,7 @@ import {
   BriefcaseBusiness,
   Check,
   CheckCircle2,
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
   ChevronsUpDown,
@@ -449,31 +450,82 @@ const ApplicantVerification = ({
   );
 };
 
-const LoginGate = ({
+const GoogleLogo = () => (
+  <svg width="18" height="18" viewBox="0 0 48 48" aria-hidden="true">
+    <path
+      fill="#EA4335"
+      d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z"
+    />
+    <path
+      fill="#4285F4"
+      d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z"
+    />
+    <path
+      fill="#34A853"
+      d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z"
+    />
+    <path
+      fill="#FBBC05"
+      d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z"
+    />
+  </svg>
+);
+
+const AuthPage = ({
   title,
   body,
   authStatus,
-  onSignIn
+  onSignIn,
+  onBack
 }: {
   title: string;
   body: string;
   authStatus: AuthStatus;
   onSignIn: () => void;
+  onBack?: () => void;
 }) => (
-  <section className="auth-layout">
-    <div className="panel auth-panel">
+  <main className="auth-page">
+    <div className="auth-page-brand">
+      <div className="brand-icon">
+        <Layers3 size={16} />
+      </div>
+      <strong>Atlas Resumes</strong>
+    </div>
+    <div className="auth-card">
       <div className="auth-mark">
         <ShieldCheck size={22} />
       </div>
       <span className="eyebrow">Google sign-in</span>
-      <h2>{title}</h2>
+      <h1>{title}</h1>
       <p>{body}</p>
-      <button className="primary-action auth-action" type="button" onClick={onSignIn} disabled={authStatus === "loading"}>
-        {authStatus === "loading" ? <Loader2 className="spin" size={16} /> : <LogIn size={16} />}
+      <button className="google-signin-button" type="button" onClick={onSignIn} disabled={authStatus === "loading"}>
+        {authStatus === "loading" ? <Loader2 className="spin" size={18} /> : <GoogleLogo />}
         <span>{authStatus === "loading" ? "Checking session" : "Continue with Google"}</span>
       </button>
+      {onBack && (
+        <button className="auth-back" type="button" onClick={onBack}>
+          <ChevronLeft size={16} />
+          <span>Back to application</span>
+        </button>
+      )}
     </div>
-  </section>
+    <span className="auth-footnote">Secured with Google OAuth. No passwords are stored.</span>
+  </main>
+);
+
+const AuthLoadingPage = () => (
+  <main className="auth-page">
+    <div className="auth-page-brand">
+      <div className="brand-icon">
+        <Layers3 size={16} />
+      </div>
+      <strong>Atlas Resumes</strong>
+    </div>
+    <div className="auth-loading" role="status">
+      <Loader2 className="spin" size={16} />
+      <span>Checking your session...</span>
+    </div>
+  </main>
 );
 
 const AdminGate = ({ onBack }: { onBack: () => void }) => (
@@ -668,6 +720,7 @@ function App() {
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [paletteQuery, setPaletteQuery] = useState("");
   const [paletteIndex, setPaletteIndex] = useState(0);
+  const [accountMenuOpen, setAccountMenuOpen] = useState(false);
   const [fieldConfig, setFieldConfig] = useState<ResumeFieldConfig[]>(DEFAULT_FIELD_CONFIG);
   const [configStatus, setConfigStatus] = useState<AsyncStatus>("idle");
   const [currentActivity, setCurrentActivity] = useState<ActivityEvent | null>(null);
@@ -984,6 +1037,7 @@ function App() {
         setPaletteOpen((open) => !open);
       } else if (event.key === "Escape") {
         setPaletteOpen(false);
+        setAccountMenuOpen(false);
       }
     };
 
@@ -1374,6 +1428,35 @@ function App() {
     }));
   };
 
+  if (authStatus === "loading" && !currentUser) {
+    return <AuthLoadingPage />;
+  }
+
+  const anonymousGate = !isAuthenticated
+    ? activeTab === "search"
+      ? { title: "Sign in to search candidates", body: "Candidate search and resume links are available to signed-in users." }
+      : activeTab === "admin"
+        ? { title: "Sign in for admin access", body: "Admin configuration is protected by your account flag." }
+        : activeTab === "intake" && !activeIntakeJob
+          ? {
+              title: "Use a secure application link",
+              body: "Resume submission is only available from an active job link. Sign in to choose an open job posting."
+            }
+          : null
+    : null;
+
+  if (anonymousGate) {
+    return (
+      <AuthPage
+        title={anonymousGate.title}
+        body={anonymousGate.body}
+        authStatus={authStatus}
+        onSignIn={handleSignIn}
+        onBack={activeIntakeJob ? () => setActiveTab("intake") : undefined}
+      />
+    );
+  }
+
   return (
     <main className="app-shell">
       <section className={`workspace ${sidebarCollapsed ? "sidebar-collapsed" : ""}`}>
@@ -1482,17 +1565,52 @@ function App() {
             <strong>{tabLabels[activeTab]}</strong>
             <div className="header-actions">
               {currentUser ? (
-                <div className="account-chip">
-                  {currentUser.avatarUrl ? (
-                    <img src={currentUser.avatarUrl} alt="" />
-                  ) : (
-                    <span>{currentUser.email.slice(0, 1).toUpperCase()}</span>
-                  )}
-                  <strong>{currentUser.fullName || currentUser.email}</strong>
-                  {currentUser.isAdmin && <em>Admin</em>}
-                  <button type="button" onClick={handleLogout} aria-label="Sign out">
-                    <LogOut size={14} />
+                <div className="account-menu-wrap">
+                  <button
+                    className="account-button"
+                    type="button"
+                    aria-haspopup="menu"
+                    aria-expanded={accountMenuOpen}
+                    onClick={() => setAccountMenuOpen((open) => !open)}
+                  >
+                    {currentUser.avatarUrl ? (
+                      <img src={currentUser.avatarUrl} alt="" />
+                    ) : (
+                      <span className="account-avatar">{currentUser.email.slice(0, 1).toUpperCase()}</span>
+                    )}
+                    <strong>{currentUser.fullName || currentUser.email}</strong>
+                    <ChevronDown size={16} />
                   </button>
+                  {accountMenuOpen && (
+                    <>
+                      <div className="menu-backdrop" onClick={() => setAccountMenuOpen(false)} />
+                      <div className="account-menu" role="menu" aria-label="Account">
+                        <div className="account-menu-head">
+                          {currentUser.avatarUrl ? (
+                            <img src={currentUser.avatarUrl} alt="" />
+                          ) : (
+                            <span className="account-avatar">{currentUser.email.slice(0, 1).toUpperCase()}</span>
+                          )}
+                          <div>
+                            <strong>{currentUser.fullName || currentUser.email}</strong>
+                            <span>{currentUser.email}</span>
+                          </div>
+                          <em className="role-badge">{currentUser.isAdmin ? "Admin" : "User"}</em>
+                        </div>
+                        <button
+                          role="menuitem"
+                          type="button"
+                          onClick={() => {
+                            setAccountMenuOpen(false);
+                            void handleLogout();
+                          }}
+                        >
+                          <LogOut size={16} />
+                          <span>Sign out</span>
+                        </button>
+                      </div>
+                    </>
+                  )}
                 </div>
               ) : (
                 <button className="login-button" type="button" onClick={handleSignIn}>
@@ -1539,15 +1657,6 @@ function App() {
           </section>
 
           <ActivityNotice event={currentActivity} />
-
-          {activeTab === "intake" && !activeIntakeJob && !isAuthenticated && (
-            <LoginGate
-              title="Use a secure application link"
-              body="Resume submission is only available from an active job link. Sign in to choose an open job posting."
-              authStatus={authStatus}
-              onSignIn={handleSignIn}
-            />
-          )}
 
           {activeTab === "intake" && !activeIntakeJob && isAuthenticated && (
             <section className="panel-grid">
@@ -2057,15 +2166,6 @@ function App() {
             </section>
           )}
 
-          {activeTab === "search" && !isAuthenticated && (
-            <LoginGate
-              title="Sign in to search candidates"
-              body="Candidate search and resume links are available to signed-in users."
-              authStatus={authStatus}
-              onSignIn={handleSignIn}
-            />
-          )}
-
           {activeTab === "search" && isAuthenticated && (
             <section className="search-layout">
               <div className="panel search-panel">
@@ -2207,15 +2307,6 @@ function App() {
                 )}
               </div>
             </section>
-          )}
-
-          {activeTab === "admin" && !isAuthenticated && (
-            <LoginGate
-              title="Sign in for admin access"
-              body="Admin configuration is protected by your account flag."
-              authStatus={authStatus}
-              onSignIn={handleSignIn}
-            />
           )}
 
           {activeTab === "admin" && isAuthenticated && !isAdmin && <AdminGate onBack={() => setActiveTab("intake")} />}
