@@ -1726,7 +1726,7 @@ function App() {
 
                 {activeIntakeJob && (
                   <div className="job-context-banner">
-                    <BriefcaseBusiness size={18} />
+                    <BriefcaseBusiness size={16} />
                     <div>
                       <span className="eyebrow">Applying for</span>
                       <strong>{activeIntakeJob.title}</strong>
