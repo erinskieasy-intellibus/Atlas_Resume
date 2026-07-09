@@ -58,7 +58,7 @@ button:focus-visible {
 
 .workspace {
   display: grid;
-  grid-template-columns: 248px minmax(0, 1fr);
+  grid-template-columns: var(--ds-side-panel-width) minmax(0, 1fr);
   gap: 0;
   min-height: 100vh;
   margin: 0;
@@ -69,7 +69,6 @@ button:focus-visible {
   grid-template-columns: minmax(0, 1fr);
 }
 
-.sidebar,
 .panel,
 .dashboard-header,
 .command-bar {
@@ -78,19 +77,36 @@ button:focus-visible {
   box-shadow: none;
 }
 
-.sidebar {
+.atlas-side-panel {
   position: sticky;
   z-index: 5;
   top: 0;
   height: 100vh;
-  display: flex;
-  flex-direction: column;
-  font-size: 13px;
-  padding: 12px 12px 8px;
-  border: 0;
-  border-right: 1px solid var(--line);
-  border-radius: 0;
-  background: #ffffff;
+  --ds-side-footer-height: 124px;
+  --ds-side-nav-top-space: 12px;
+  --ds-side-brand-text-left: 64px;
+  --ds-side-brand-text-width: 116px;
+}
+
+.atlas-side-header {
+  overflow: visible;
+}
+
+.atlas-side-brand-mark {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 10px;
+  color: #ffffff;
+  background: var(--blue);
+  transform: translateY(-5px);
+}
+
+.atlas-side-brand-mark svg {
+  width: 17px;
+  height: 17px;
+  stroke-width: 1.8;
 }
 
 .brand-mark {
@@ -135,8 +151,7 @@ button:focus-visible {
 .collapse-button {
   display: inline-grid;
   position: absolute;
-  /* vertically centered in the 52px dashboard-header band */
-  top: 11px;
+  top: 14px;
   right: -15px;
   z-index: 8;
   width: 30px;
@@ -171,6 +186,16 @@ button:focus-visible {
   font-weight: 700;
 }
 
+.atlas-side-role {
+  position: absolute;
+  inset-block-start: 18px;
+  inset-inline-end: 26px;
+  max-width: 58px;
+  min-height: 20px;
+  padding: 0 7px;
+  font-size: 11px;
+}
+
 .brand-copy span,
 .sidebar-stat span,
 .eyebrow,
@@ -198,7 +223,40 @@ button:focus-visible {
   transition: border-color 120ms ease;
 }
 
-.sidebar-search:hover {
+.atlas-side-search {
+  inline-size: calc(100% - var(--ds-side-main-left) - var(--ds-side-main-right));
+  block-size: var(--ds-side-row-height);
+  min-height: var(--ds-side-row-height);
+  margin-inline-start: var(--ds-side-main-left);
+  margin-block: 0 12px;
+  padding: 0 7px;
+  border-color: transparent;
+  border-radius: var(--ds-side-radius);
+  background: transparent;
+}
+
+.atlas-side-search:hover,
+.atlas-side-search:focus-visible {
+  border-color: transparent;
+  background: var(--ds-side-hover-bg);
+}
+
+.atlas-side-search svg {
+  width: 16px;
+  height: 16px;
+  color: var(--ds-side-icon-color);
+  stroke-width: 1.5;
+}
+
+.atlas-side-search span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  transform: scaleX(var(--ds-side-menu-scale-x)) scaleY(var(--ds-side-menu-scale-y));
+  transform-origin: left center;
+}
+
+.sidebar-search:hover:not(.atlas-side-search) {
   border-color: #c6cdd8;
 }
 
@@ -218,67 +276,24 @@ button:focus-visible {
   background: transparent;
 }
 
+.atlas-admin-submenu {
+  --ds-side-subitem-count: 2;
+}
+
+.atlas-side-footer {
+  padding: 12px 14px 14px;
+}
+
 .command-palette-input kbd {
   border: 1px solid #dedede;
   background: #fbfbfb;
-}
-
-.nav-stack {
-  display: grid;
-  gap: 2px;
-  margin-top: 0;
-}
-
-.nav-group-label {
-  margin: 16px 0 8px;
-  padding: 0 12px;
-  color: var(--muted);
-  font-size: 13px;
-  font-weight: 600;
-}
-
-.nav-stack button {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  min-height: 32px;
-  border: 0;
-  border-radius: var(--radius);
-  color: #1f2937;
-  background: transparent;
-  padding: 0 8px;
-  font-size: 13px;
-  font-weight: 500;
-  transition: background 120ms ease;
-}
-
-.nav-stack button:hover {
-  background: #f6f6f6;
-}
-
-.nav-stack svg {
-  width: 14px;
-  height: 14px;
-  stroke-width: 1.5;
-  color: var(--muted);
-}
-
-.nav-stack svg.nav-chevron {
-  margin-left: auto;
-  color: #9aa3b2;
-}
-
-.nav-stack button.active {
-  color: var(--ink);
-  background: #f1f1f1;
-  font-weight: 600;
 }
 
 .sidebar-stat {
   margin-top: auto;
   display: grid;
   gap: 8px;
-  padding: 8px 12px;
+  padding: 9px 10px;
   border: 1px solid var(--line);
   border-radius: var(--radius);
   background: #ffffff;
@@ -1675,6 +1690,84 @@ select:focus {
   min-width: 0;
 }
 
+.bigparser-workspace {
+  display: grid;
+}
+
+.bigparser-summary-row {
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+}
+
+.bigparser-chip-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.bigparser-chip-list span {
+  border: 1px solid #d8dde6;
+  border-radius: 999px;
+  padding: 4px 8px;
+  color: #344054;
+  background: #ffffff;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.bigparser-form-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.bigparser-refreshed {
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.bigparser-table {
+  display: grid;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+}
+
+.bigparser-table-header,
+.bigparser-table-row {
+  display: grid;
+  grid-template-columns: 1fr 1.15fr 1fr 1.4fr 1fr;
+  gap: 8px;
+  align-items: center;
+  min-height: 38px;
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--line);
+}
+
+.bigparser-table-header {
+  color: var(--muted);
+  background: #f8fafc;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.bigparser-table-row:last-child {
+  border-bottom: 0;
+}
+
+.bigparser-table-row strong,
+.bigparser-table-row span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.bigparser-table-row span {
+  color: #475467;
+}
+
 .job-picker-list {
   display: grid;
   gap: 8px;
@@ -2049,8 +2142,9 @@ select:focus {
     grid-template-columns: 1fr;
   }
 
-  .sidebar {
+  .atlas-side-panel {
     position: static;
+    inline-size: 100%;
     height: auto;
   }
 
@@ -2113,11 +2207,15 @@ select:focus {
 
   .admin-summary-row,
   .field-config-header,
-  .field-config-row {
+  .field-config-row,
+  .bigparser-table-header,
+  .bigparser-table-row,
+  .bigparser-form-grid {
     grid-template-columns: 1fr;
   }
 
-  .field-config-header {
+  .field-config-header,
+  .bigparser-table-header {
     display: none;
   }
 

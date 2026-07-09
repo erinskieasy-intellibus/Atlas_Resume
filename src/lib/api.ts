@@ -64,6 +64,32 @@ export interface LogoutResponse {
   ok: boolean;
 }
 
+export interface BigParserTestInput {
+  name: string;
+  email: string;
+  role: string;
+  notes: string;
+  source: string;
+}
+
+export interface BigParserTestRow {
+  rowId?: string;
+  name?: string;
+  email?: string;
+  role?: string;
+  notes?: string;
+  source?: string;
+  createdAt?: string;
+}
+
+export interface BigParserTestResponse {
+  gridId: string;
+  columns: string[];
+  missingColumns: string[];
+  rows: BigParserTestRow[];
+  refreshedAt: string;
+}
+
 interface ErrorResponseBody {
   error?: unknown;
   details?: unknown;
@@ -272,4 +298,31 @@ export const fetchIntakeContext = async (jobId: string): Promise<IntakeContextRe
   const params = new URLSearchParams({ jobId });
   const response = await fetch(`/api/intake-context?${params.toString()}`);
   return readJson<IntakeContextResponse>(response);
+};
+
+export const fetchBigParserTest = async (): Promise<BigParserTestResponse> => {
+  const response = await fetch("/api/admin/bigparser-test", {
+    credentials: "same-origin"
+  });
+  return readJson<BigParserTestResponse>(response);
+};
+
+export const setupBigParserTestColumns = async (): Promise<BigParserTestResponse> => {
+  const response = await fetch("/api/admin/bigparser-test", {
+    method: "PUT",
+    credentials: "same-origin"
+  });
+  return readJson<BigParserTestResponse>(response);
+};
+
+export const insertBigParserTestRow = async (input: BigParserTestInput): Promise<BigParserTestResponse> => {
+  const response = await fetch("/api/admin/bigparser-test", {
+    method: "POST",
+    credentials: "same-origin",
+    headers: {
+      "Content-Type": "application/json"
+    },
+    body: JSON.stringify(input)
+  });
+  return readJson<BigParserTestResponse>(response);
 };

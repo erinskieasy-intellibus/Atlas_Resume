@@ -63,21 +63,28 @@ import {
 import {
   ApiError,
   type AuthUser,
+  type BigParserTestInput,
+  type BigParserTestResponse,
+  type BigParserTestRow,
   extractResume,
+  fetchBigParserTest,
   fetchCaptchaConfig,
   fetchFieldConfig,
   fetchCurrentUser,
   fetchIntakeContext,
   fetchJobPostings,
   fetchResumeUrl,
+  insertBigParserTestRow,
   logoutCurrentUser,
   saveCandidate,
   saveJobPosting,
   searchCandidates,
+  setupBigParserTestColumns,
   updateFieldConfig
 } from "./lib/api";
 
 type AppTab = "intake" | "review" | "search" | "admin";
+type AdminView = "setup" | "bigparser";
 type AsyncStatus = "idle" | "working" | "done" | "error";
 type AuthStatus = "loading" | "anonymous" | "authenticated";
 type ActivityStatus = Exclude<AsyncStatus, "idle">;
@@ -194,6 +201,14 @@ const tabLabels: Record<AppTab, string> = {
   review: "Candidate Review",
   search: "Semantic Search",
   admin: "Admin Console"
+};
+
+const emptyBigParserForm: BigParserTestInput = {
+  name: "",
+  email: "",
+  role: "",
+  notes: "",
+  source: "Atlas admin test"
 };
 
 const formatEndpoint = (endpoint: string) => {
@@ -702,6 +717,7 @@ const CandidateDetailPanel = ({
 
 function App() {
   const [activeTab, setActiveTab] = useState<AppTab>("intake");
+  const [adminView, setAdminView] = useState<AdminView>("setup");
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [uploadFile, setUploadFile] = useState<File | null>(null);
   const [reviewFile, setReviewFile] = useState<File | null>(null);
@@ -738,6 +754,12 @@ function App() {
   const [searchJobPostingId, setSearchJobPostingId] = useState("");
   const [activeIntakeJob, setActiveIntakeJob] = useState<JobPosting | null>(null);
   const [intakeJobStatus, setIntakeJobStatus] = useState<AsyncStatus>("idle");
+  const [bigParserStatus, setBigParserStatus] = useState<AsyncStatus>("idle");
+  const [bigParserRows, setBigParserRows] = useState<BigParserTestRow[]>([]);
+  const [bigParserColumns, setBigParserColumns] = useState<string[]>([]);
+  const [bigParserMissingColumns, setBigParserMissingColumns] = useState<string[]>([]);
+  const [bigParserRefreshedAt, setBigParserRefreshedAt] = useState("");
+  const [bigParserForm, setBigParserForm] = useState<BigParserTestInput>(emptyBigParserForm);
 
   const profileCompleteness = useMemo(() => {
     const checks = [
@@ -767,7 +789,8 @@ function App() {
     configStatus === "working" ||
     jobsStatus === "working" ||
     intakeJobStatus === "working" ||
-    captchaStatus === "working";
+    captchaStatus === "working" ||
+    bigParserStatus === "working";
   const currentResumeName = uploadFile?.name || reviewFile?.name || savedCandidate?.resume_file_name || "";
   const pipelineStages = useMemo<PipelineStage[]>(() => {
     const hasResume = Boolean(uploadFile || reviewFile || savedCandidate);
@@ -861,6 +884,67 @@ function App() {
       externalPostUrl: job.externalPostUrl ?? "",
       status: job.status
     });
+  };
+
+  const applyBigParserSnapshot = (result: BigParserTestResponse) => {
+    setBigParserColumns(result.columns);
+    setBigParserMissingColumns(result.missingColumns);
+    setBigParserRows(result.rows);
+    setBigParserRefreshedAt(result.refreshedAt);
+  };
+
+  const handleBigParserRefresh = async () => {
+    setBigParserStatus("working");
+    recordActivity("BigParser test", "working", "Reading the test grid from BigParser.");
+
+    try {
+      const result = await fetchBigParserTest();
+      applyBigParserSnapshot(result);
+      setBigParserStatus("done");
+      recordActivity("BigParser test", "done", `${result.rows.length} test rows loaded.`);
+    } catch (error) {
+      setBigParserStatus("error");
+      const { message, ...meta } = getErrorActivity(error, "BigParser test grid failed to load.");
+      recordActivity("BigParser test", "error", message, meta);
+    }
+  };
+
+  const handleBigParserSetup = async () => {
+    setBigParserStatus("working");
+    recordActivity("BigParser setup", "working", "Creating missing test columns in BigParser.");
+
+    try {
+      const result = await setupBigParserTestColumns();
+      applyBigParserSnapshot(result);
+      setBigParserStatus("done");
+      recordActivity("BigParser setup", "done", "BigParser test columns are ready.");
+    } catch (error) {
+      setBigParserStatus("error");
+      const { message, ...meta } = getErrorActivity(error, "BigParser column setup failed.");
+      recordActivity("BigParser setup", "error", message, meta);
+    }
+  };
+
+  const handleBigParserSave = async () => {
+    if (!bigParserForm.name.trim()) {
+      recordActivity("BigParser insert", "error", "Name is required before adding a test row.");
+      return;
+    }
+
+    setBigParserStatus("working");
+    recordActivity("BigParser insert", "working", `Adding ${bigParserForm.name.trim()} to the test grid.`);
+
+    try {
+      const result = await insertBigParserTestRow(bigParserForm);
+      applyBigParserSnapshot(result);
+      setBigParserForm(emptyBigParserForm);
+      setBigParserStatus("done");
+      recordActivity("BigParser insert", "done", "Test row saved to BigParser.");
+    } catch (error) {
+      setBigParserStatus("error");
+      const { message, ...meta } = getErrorActivity(error, "BigParser row insert failed.");
+      recordActivity("BigParser insert", "error", message, meta);
+    }
   };
 
   useEffect(() => {
@@ -1020,6 +1104,11 @@ function App() {
       cancelled = true;
     };
   }, [isAuthenticated]);
+
+  useEffect(() => {
+    if (activeTab !== "admin" || adminView !== "bigparser" || !isAdmin || bigParserStatus !== "idle") return;
+    void handleBigParserRefresh();
+  }, [activeTab, adminView, bigParserStatus, isAdmin]);
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
@@ -1461,15 +1550,18 @@ function App() {
     <main className="app-shell">
       <section className={`workspace ${sidebarCollapsed ? "sidebar-collapsed" : ""}`}>
         {!sidebarCollapsed && (
-          <aside className="sidebar">
-            <div className="brand-mark">
-              <div className="brand-icon">
-                <Layers3 size={16} />
+          <aside
+            className="ds-side-panel atlas-side-panel"
+            data-ds-side-menu
+            data-side-menu-theme="aligned"
+            aria-label="Primary navigation"
+          >
+            <header className="ds-side-header atlas-side-header">
+              <div className="ds-side-brand-mark atlas-side-brand-mark" aria-hidden="true">
+                <Layers3 size={17} />
               </div>
-              <div className="brand-copy">
-                <strong>Atlas Resumes</strong>
-              </div>
-              <span className="plan-pill">{isAdmin ? "Admin" : isAuthenticated ? "User" : "Public"}</span>
+              <div className="ds-side-brand-name">Atlas Resumes</div>
+              <span className="plan-pill atlas-side-role">{isAdmin ? "Admin" : isAuthenticated ? "User" : "Public"}</span>
               <button
                 className="collapse-button"
                 type="button"
@@ -1479,67 +1571,122 @@ function App() {
               >
                 <ChevronLeft size={16} />
               </button>
-            </div>
+            </header>
 
-            <button className="sidebar-search" type="button" onClick={() => setPaletteOpen(true)}>
-              <Search size={16} />
-              <span>Quick search...</span>
-              <kbd>Ctrl K</kbd>
-            </button>
-
-            <nav className="nav-stack" aria-label="Primary">
-              <span className="nav-group-label">Workflow</span>
-              <button className={activeTab === "intake" ? "active" : ""} onClick={() => setActiveTab("intake")}>
-                <UploadCloud size={16} />
-                <span>Intake</span>
-                <ChevronRight size={16} className="nav-chevron" />
-              </button>
-              <button className={activeTab === "review" ? "active" : ""} onClick={() => setActiveTab("review")}>
-                <UserRound size={16} />
-                <span>Review</span>
-                <ChevronRight size={16} className="nav-chevron" />
-              </button>
-              <button className={activeTab === "search" ? "active" : ""} onClick={() => setActiveTab("search")}>
+            <nav className="ds-side-nav atlas-side-nav" aria-label="Primary">
+              <button className="sidebar-search atlas-side-search" type="button" onClick={() => setPaletteOpen(true)}>
                 <Search size={16} />
-                <span>Search</span>
-                <ChevronRight size={16} className="nav-chevron" />
+                <span>Quick search...</span>
+                <kbd>Ctrl K</kbd>
               </button>
-              <span className="nav-group-label">System</span>
-              <button type="button">
-                <FileText size={16} />
-                <span>Resume Files</span>
-                <ChevronRight size={16} className="nav-chevron" />
+
+              <div className="ds-side-section-label">Workflow</div>
+              <button
+                className={`ds-side-item ${activeTab === "intake" ? "is-active" : ""}`}
+                type="button"
+                aria-current={activeTab === "intake" ? "page" : undefined}
+                onClick={() => setActiveTab("intake")}
+              >
+                <UploadCloud className="ds-side-icon" aria-hidden="true" />
+                <span className="ds-side-item-label">Intake</span>
               </button>
-              <button type="button">
-                <Database size={16} />
-                <span>Vector Store</span>
-                <ChevronRight size={16} className="nav-chevron" />
+              <button
+                className={`ds-side-item ${activeTab === "review" ? "is-active" : ""}`}
+                type="button"
+                aria-current={activeTab === "review" ? "page" : undefined}
+                onClick={() => setActiveTab("review")}
+              >
+                <UserRound className="ds-side-icon" aria-hidden="true" />
+                <span className="ds-side-item-label">Review</span>
               </button>
-              <button type="button">
-                <ShieldCheck size={16} />
-                <span>API Health</span>
-                <ChevronRight size={16} className="nav-chevron" />
+              <button
+                className={`ds-side-item ${activeTab === "search" ? "is-active" : ""}`}
+                type="button"
+                aria-current={activeTab === "search" ? "page" : undefined}
+                onClick={() => setActiveTab("search")}
+              >
+                <Search className="ds-side-icon" aria-hidden="true" />
+                <span className="ds-side-item-label">Search</span>
               </button>
+
+              <div className="ds-side-section-label">System</div>
+              <button className="ds-side-item" type="button">
+                <FileText className="ds-side-icon" aria-hidden="true" />
+                <span className="ds-side-item-label">Resume Files</span>
+              </button>
+              <button className="ds-side-item" type="button">
+                <Database className="ds-side-icon" aria-hidden="true" />
+                <span className="ds-side-item-label">Vector Store</span>
+              </button>
+              <button className="ds-side-item" type="button">
+                <ShieldCheck className="ds-side-icon" aria-hidden="true" />
+                <span className="ds-side-item-label">API Health</span>
+              </button>
+
               {isAdmin && (
-                <button className={activeTab === "admin" ? "active" : ""} onClick={() => setActiveTab("admin")}>
-                  <Settings size={16} />
-                  <span>Admin Console</span>
-                  <ChevronRight size={16} className="nav-chevron" />
-                </button>
+                <>
+                  <button
+                    className={`ds-side-item ${activeTab === "admin" ? "is-active" : ""}`}
+                    type="button"
+                    data-ds-side-toggle
+                    aria-expanded={activeTab === "admin"}
+                    aria-controls="admin-side-submenu"
+                    aria-current={activeTab === "admin" ? "page" : undefined}
+                    onClick={() => {
+                      setActiveTab("admin");
+                      setAdminView("setup");
+                    }}
+                  >
+                    <Settings className="ds-side-icon" aria-hidden="true" />
+                    <span className="ds-side-item-label">Admin Console</span>
+                    <i className="ds-side-chevron" aria-hidden="true" />
+                  </button>
+                  <div
+                    className="ds-side-submenu atlas-admin-submenu"
+                    id="admin-side-submenu"
+                    data-state={activeTab === "admin" ? "expanded" : "collapsed"}
+                    aria-hidden={activeTab !== "admin"}
+                  >
+                    <button
+                      className={`ds-side-subitem ${adminView === "setup" ? "is-active" : ""}`}
+                      type="button"
+                      aria-current={activeTab === "admin" && adminView === "setup" ? "page" : undefined}
+                      onClick={() => {
+                        setActiveTab("admin");
+                        setAdminView("setup");
+                      }}
+                    >
+                      <span className="ds-side-subitem-label">Recruiting setup</span>
+                    </button>
+                    <button
+                      className={`ds-side-subitem ${adminView === "bigparser" ? "is-active" : ""}`}
+                      type="button"
+                      aria-current={activeTab === "admin" && adminView === "bigparser" ? "page" : undefined}
+                      onClick={() => {
+                        setActiveTab("admin");
+                        setAdminView("bigparser");
+                      }}
+                    >
+                      <span className="ds-side-subitem-label">BigParser Test</span>
+                    </button>
+                  </div>
+                </>
               )}
             </nav>
 
-            <div className="sidebar-stat">
-              <div className="sidebar-stat-head">
-                <span>Profile readiness</span>
-                <MoreHorizontal size={16} />
+            <footer className="ds-side-footer atlas-side-footer">
+              <div className="sidebar-stat">
+                <div className="sidebar-stat-head">
+                  <span>Profile readiness</span>
+                  <MoreHorizontal size={16} />
+                </div>
+                <strong>{profileCompleteness}%</strong>
+                <div className="progress-track">
+                  <div style={{ width: `${profileCompleteness}%` }} />
+                </div>
+                <small>{currentResumeName || "No resume selected"}</small>
               </div>
-              <strong>{profileCompleteness}%</strong>
-              <div className="progress-track">
-                <div style={{ width: `${profileCompleteness}%` }} />
-              </div>
-              <small>{currentResumeName || "No resume selected"}</small>
-            </div>
+            </footer>
           </aside>
         )}
 
@@ -2317,182 +2464,341 @@ function App() {
                 <div className="panel-heading">
                   <div>
                     <span className="eyebrow">Admin</span>
-                    <h2>Recruiting setup</h2>
+                    <h2>{adminView === "bigparser" ? "BigParser Test" : "Recruiting setup"}</h2>
                   </div>
-                  <Settings size={20} />
+                  {adminView === "bigparser" ? <Database size={20} /> : <Settings size={20} />}
                 </div>
 
-                <div className="admin-section">
-                  <div className="section-heading">
-                    <div>
-                      <span className="eyebrow">Job postings</span>
-                      <h3>Application links</h3>
-                    </div>
-                    <button className="secondary-action" type="button" onClick={handleNewJob}>
-                      <Plus size={16} />
-                      <span>New job</span>
-                    </button>
-                  </div>
-
-                  <div className="job-admin-grid">
-                    <div className="job-form">
-                      <TextField
-                        label="Job title"
-                        value={jobForm.title}
-                        onChange={(value) => setJobForm((current) => ({ ...current, title: value }))}
-                        placeholder="Senior Operations Manager"
-                      />
-                      <TextAreaField
-                        label="Short job description"
-                        value={jobForm.shortDescription}
-                        onChange={(value) => setJobForm((current) => ({ ...current, shortDescription: value }))}
-                        placeholder="Brief context shown to applicants before they upload a resume."
-                      />
-                      <TextField
-                        label="LinkedIn or social post URL"
-                        value={jobForm.externalPostUrl}
-                        onChange={(value) => setJobForm((current) => ({ ...current, externalPostUrl: value }))}
-                        placeholder="https://www.linkedin.com/posts/..."
-                      />
-                      <label className="field">
-                        <span>Status</span>
-                        <select
-                          value={jobForm.status}
-                          onChange={(event) =>
-                            setJobForm((current) => ({
-                              ...current,
-                              status: event.target.value as JobPostingStatus
-                            }))
-                          }
-                        >
-                          {JOB_POSTING_STATUSES.map((status) => (
-                            <option key={status} value={status}>
-                              {status}
-                            </option>
-                          ))}
-                        </select>
-                      </label>
-
-                      <div className="job-form-actions">
-                        <button className="save-action" type="button" onClick={handleJobSave} disabled={jobsStatus === "working"}>
-                          {jobsStatus === "working" ? <Loader2 className="spin" size={16} /> : <Check size={16} />}
-                          <span>{editingJobId ? "Update job" : "Create job"}</span>
+                {adminView === "setup" && (
+                  <>
+                    <div className="admin-section">
+                      <div className="section-heading">
+                        <div>
+                          <span className="eyebrow">Job postings</span>
+                          <h3>Application links</h3>
+                        </div>
+                        <button className="secondary-action" type="button" onClick={handleNewJob}>
+                          <Plus size={16} />
+                          <span>New job</span>
                         </button>
-                        {editingJobId && (
+                      </div>
+
+                      <div className="job-admin-grid">
+                        <div className="job-form">
+                          <TextField
+                            label="Job title"
+                            value={jobForm.title}
+                            onChange={(value) => setJobForm((current) => ({ ...current, title: value }))}
+                            placeholder="Senior Operations Manager"
+                          />
+                          <TextAreaField
+                            label="Short job description"
+                            value={jobForm.shortDescription}
+                            onChange={(value) => setJobForm((current) => ({ ...current, shortDescription: value }))}
+                            placeholder="Brief context shown to applicants before they upload a resume."
+                          />
+                          <TextField
+                            label="LinkedIn or social post URL"
+                            value={jobForm.externalPostUrl}
+                            onChange={(value) => setJobForm((current) => ({ ...current, externalPostUrl: value }))}
+                            placeholder="https://www.linkedin.com/posts/..."
+                          />
+                          <label className="field">
+                            <span>Status</span>
+                            <select
+                              value={jobForm.status}
+                              onChange={(event) =>
+                                setJobForm((current) => ({
+                                  ...current,
+                                  status: event.target.value as JobPostingStatus
+                                }))
+                              }
+                            >
+                              {JOB_POSTING_STATUSES.map((status) => (
+                                <option key={status} value={status}>
+                                  {status}
+                                </option>
+                              ))}
+                            </select>
+                          </label>
+
+                          <div className="job-form-actions">
+                            <button className="save-action" type="button" onClick={handleJobSave} disabled={jobsStatus === "working"}>
+                              {jobsStatus === "working" ? <Loader2 className="spin" size={16} /> : <Check size={16} />}
+                              <span>{editingJobId ? "Update job" : "Create job"}</span>
+                            </button>
+                            {editingJobId && (
+                              <button
+                                className="secondary-action"
+                                type="button"
+                                onClick={() => {
+                                  const job = jobs.find((item) => item.id === editingJobId);
+                                  if (job) void handleCopyIntakeLink(job);
+                                }}
+                              >
+                                <Copy size={16} />
+                                <span>Copy link</span>
+                              </button>
+                            )}
+                          </div>
+                        </div>
+
+                        <div className="job-list" aria-label="Saved job postings">
+                          {jobsStatus === "working" && (
+                            <InlineLoader label="Syncing jobs" detail="Reading or saving job posting records." />
+                          )}
+                          {jobsStatus !== "working" && jobs.length === 0 && (
+                            <EmptyState title="No jobs yet" body="Create a posting to generate an application link." />
+                          )}
+                          {jobs.map((job) => (
+                            <button
+                              className={`job-row ${editingJobId === job.id ? "active" : ""}`}
+                              key={job.id}
+                              type="button"
+                              onClick={() => hydrateJobForm(job)}
+                            >
+                              <div>
+                                <strong>{job.title}</strong>
+                                <span>{job.shortDescription || "No description stored."}</span>
+                              </div>
+                              <em>{job.status}</em>
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="section-heading extraction-heading">
+                      <div>
+                        <span className="eyebrow">Extraction fields</span>
+                        <h3>Review profile controls</h3>
+                      </div>
+                      <button
+                        className="save-action"
+                        onClick={handleFieldConfigSave}
+                        disabled={configStatus === "working"}
+                      >
+                        {configStatus === "working" ? <Loader2 className="spin" size={16} /> : <Check size={16} />}
+                        <span>{configStatus === "working" ? "Saving" : "Save fields"}</span>
+                      </button>
+                    </div>
+
+                    <div className="admin-summary-row">
+                      <div>
+                        <strong>{activeFieldCount}</strong>
+                        <span>enabled fields</span>
+                      </div>
+                      <div>
+                        <strong>{fieldConfig.filter((field) => field.required).length}</strong>
+                        <span>required fields</span>
+                      </div>
+                      <div>
+                        <strong>{configStatus === "error" ? "Local" : "Supabase"}</strong>
+                        <span>settings source</span>
+                      </div>
+                    </div>
+
+                    {configStatus === "working" && (
+                      <InlineLoader
+                        label="Syncing field settings"
+                        detail="Reading or saving the extraction field configuration."
+                      />
+                    )}
+
+                    <div className="field-config-table">
+                      <div className="field-config-header">
+                        <span>Field</span>
+                        <span>Group</span>
+                        <span>Enabled</span>
+                        <span>Required</span>
+                      </div>
+
+                      {fieldConfig.map((field) => (
+                        <div className="field-config-row" key={field.fieldKey}>
+                          <div className="field-config-name">
+                            <strong>{field.label}</strong>
+                            <span>{field.helperText}</span>
+                          </div>
+                          <span className="field-config-group">{field.groupName}</span>
+                          <label className="switch-control">
+                            <input
+                              type="checkbox"
+                              checked={field.enabled}
+                              aria-label={`${field.label} enabled`}
+                              onChange={() => toggleFieldConfig(field.fieldKey, "enabled")}
+                            />
+                            <span />
+                          </label>
+                          <label className="switch-control">
+                            <input
+                              type="checkbox"
+                              checked={field.required}
+                              disabled={!field.enabled}
+                              aria-label={`${field.label} required`}
+                              onChange={() => toggleFieldConfig(field.fieldKey, "required")}
+                            />
+                            <span />
+                          </label>
+                        </div>
+                      ))}
+                    </div>
+                  </>
+                )}
+
+                {adminView === "bigparser" && (
+                  <div className="bigparser-workspace">
+                    <div className="admin-section">
+                      <div className="section-heading">
+                        <div>
+                          <span className="eyebrow">BigParser grid</span>
+                          <h3>Test table</h3>
+                        </div>
+                        <div className="job-form-actions">
                           <button
                             className="secondary-action"
                             type="button"
-                            onClick={() => {
-                              const job = jobs.find((item) => item.id === editingJobId);
-                              if (job) void handleCopyIntakeLink(job);
-                            }}
+                            onClick={handleBigParserRefresh}
+                            disabled={bigParserStatus === "working"}
                           >
-                            <Copy size={16} />
-                            <span>Copy link</span>
+                            {bigParserStatus === "working" ? <Loader2 className="spin" size={16} /> : <List size={16} />}
+                            <span>Refresh</span>
                           </button>
+                          <button
+                            className="save-action"
+                            type="button"
+                            onClick={handleBigParserSetup}
+                            disabled={bigParserStatus === "working"}
+                          >
+                            {bigParserStatus === "working" ? <Loader2 className="spin" size={16} /> : <Grid2X2 size={16} />}
+                            <span>Setup columns</span>
+                          </button>
+                        </div>
+                      </div>
+
+                      <div className="admin-summary-row bigparser-summary-row">
+                        <div>
+                          <strong>{bigParserColumns.length}</strong>
+                          <span>columns detected</span>
+                        </div>
+                        <div>
+                          <strong>{bigParserMissingColumns.length}</strong>
+                          <span>missing columns</span>
+                        </div>
+                        <div>
+                          <strong>{bigParserRows.length}</strong>
+                          <span>loaded rows</span>
+                        </div>
+                      </div>
+
+                      {bigParserMissingColumns.length > 0 && (
+                        <div className="bigparser-chip-list" aria-label="Missing BigParser columns">
+                          {bigParserMissingColumns.map((column) => (
+                            <span key={column}>{column}</span>
+                          ))}
+                        </div>
+                      )}
+
+                      {bigParserStatus === "working" && (
+                        <InlineLoader label="Syncing BigParser" detail="Calling the Vercel API function for the test grid." />
+                      )}
+                    </div>
+
+                    <div className="admin-section">
+                      <div className="section-heading">
+                        <div>
+                          <span className="eyebrow">Row entry</span>
+                          <h3>Add test data</h3>
+                        </div>
+                        <button
+                          className="save-action"
+                          type="button"
+                          onClick={handleBigParserSave}
+                          disabled={bigParserStatus === "working"}
+                        >
+                          {bigParserStatus === "working" ? <Loader2 className="spin" size={16} /> : <Plus size={16} />}
+                          <span>Add row</span>
+                        </button>
+                      </div>
+
+                      <div className="bigparser-form-grid">
+                        <TextField
+                          label="Name"
+                          value={bigParserForm.name}
+                          onChange={(value) => setBigParserForm((current) => ({ ...current, name: value }))}
+                          placeholder="Test Person"
+                        />
+                        <TextField
+                          label="Email"
+                          value={bigParserForm.email}
+                          onChange={(value) => setBigParserForm((current) => ({ ...current, email: value }))}
+                          placeholder="test@example.com"
+                          type="email"
+                        />
+                        <TextField
+                          label="Role"
+                          value={bigParserForm.role}
+                          onChange={(value) => setBigParserForm((current) => ({ ...current, role: value }))}
+                          placeholder="Operations lead"
+                        />
+                        <TextField
+                          label="Source"
+                          value={bigParserForm.source}
+                          onChange={(value) => setBigParserForm((current) => ({ ...current, source: value }))}
+                          placeholder="Atlas admin test"
+                        />
+                        <TextAreaField
+                          label="Notes"
+                          value={bigParserForm.notes}
+                          onChange={(value) => setBigParserForm((current) => ({ ...current, notes: value }))}
+                          placeholder="Short test note"
+                        />
+                      </div>
+                    </div>
+
+                    <div className="admin-section">
+                      <div className="section-heading">
+                        <div>
+                          <span className="eyebrow">Readback</span>
+                          <h3>Test rows</h3>
+                        </div>
+                        {bigParserRefreshedAt && (
+                          <span className="bigparser-refreshed">
+                            {new Date(bigParserRefreshedAt).toLocaleTimeString([], {
+                              hour: "2-digit",
+                              minute: "2-digit",
+                              second: "2-digit"
+                            })}
+                          </span>
                         )}
                       </div>
-                    </div>
 
-                    <div className="job-list" aria-label="Saved job postings">
-                      {jobsStatus === "working" && (
-                        <InlineLoader label="Syncing jobs" detail="Reading or saving job posting records." />
+                      {bigParserStatus !== "working" && bigParserRows.length === 0 && (
+                        <EmptyState title="No BigParser rows" body="Add a test row or refresh after setup." />
                       )}
-                      {jobsStatus !== "working" && jobs.length === 0 && (
-                        <EmptyState title="No jobs yet" body="Create a posting to generate an application link." />
-                      )}
-                      {jobs.map((job) => (
-                        <button
-                          className={`job-row ${editingJobId === job.id ? "active" : ""}`}
-                          key={job.id}
-                          type="button"
-                          onClick={() => hydrateJobForm(job)}
-                        >
-                          <div>
-                            <strong>{job.title}</strong>
-                            <span>{job.shortDescription || "No description stored."}</span>
+
+                      {bigParserRows.length > 0 && (
+                        <div className="bigparser-table" aria-label="BigParser test rows">
+                          <div className="bigparser-table-header">
+                            <span>Name</span>
+                            <span>Email</span>
+                            <span>Role</span>
+                            <span>Notes</span>
+                            <span>Source</span>
                           </div>
-                          <em>{job.status}</em>
-                        </button>
-                      ))}
+                          {bigParserRows.map((row, index) => (
+                            <div className="bigparser-table-row" key={row.rowId || `${row.name}-${row.email}-${index}`}>
+                              <strong>{row.name || "Untitled"}</strong>
+                              <span>{row.email || "-"}</span>
+                              <span>{row.role || "-"}</span>
+                              <span>{row.notes || "-"}</span>
+                              <span>{row.source || "-"}</span>
+                            </div>
+                          ))}
+                        </div>
+                      )}
                     </div>
                   </div>
-                </div>
-
-                <div className="section-heading extraction-heading">
-                  <div>
-                    <span className="eyebrow">Extraction fields</span>
-                    <h3>Review profile controls</h3>
-                  </div>
-                  <button
-                    className="save-action"
-                    onClick={handleFieldConfigSave}
-                    disabled={configStatus === "working"}
-                  >
-                    {configStatus === "working" ? <Loader2 className="spin" size={16} /> : <Check size={16} />}
-                    <span>{configStatus === "working" ? "Saving" : "Save fields"}</span>
-                  </button>
-                </div>
-
-                <div className="admin-summary-row">
-                  <div>
-                    <strong>{activeFieldCount}</strong>
-                    <span>enabled fields</span>
-                  </div>
-                  <div>
-                    <strong>{fieldConfig.filter((field) => field.required).length}</strong>
-                    <span>required fields</span>
-                  </div>
-                  <div>
-                    <strong>{configStatus === "error" ? "Local" : "Supabase"}</strong>
-                    <span>settings source</span>
-                  </div>
-                </div>
-
-                {configStatus === "working" && (
-                  <InlineLoader
-                    label="Syncing field settings"
-                    detail="Reading or saving the extraction field configuration."
-                  />
                 )}
-
-                <div className="field-config-table">
-                  <div className="field-config-header">
-                    <span>Field</span>
-                    <span>Group</span>
-                    <span>Enabled</span>
-                    <span>Required</span>
-                  </div>
-
-                  {fieldConfig.map((field) => (
-                    <div className="field-config-row" key={field.fieldKey}>
-                      <div className="field-config-name">
-                        <strong>{field.label}</strong>
-                        <span>{field.helperText}</span>
-                      </div>
-                      <span className="field-config-group">{field.groupName}</span>
-                      <label className="switch-control">
-                        <input
-                          type="checkbox"
-                          checked={field.enabled}
-                          aria-label={`${field.label} enabled`}
-                          onChange={() => toggleFieldConfig(field.fieldKey, "enabled")}
-                        />
-                        <span />
-                      </label>
-                      <label className="switch-control">
-                        <input
-                          type="checkbox"
-                          checked={field.required}
-                          disabled={!field.enabled}
-                          aria-label={`${field.label} required`}
-                          onChange={() => toggleFieldConfig(field.fieldKey, "required")}
-                        />
-                        <span />
-                      </label>
-                    </div>
-                  ))}
-                </div>
               </div>
 
               <div className="panel debug-panel">

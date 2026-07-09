@@ -30,6 +30,12 @@ export const getTurnstileConfig = () => ({
   secretKey: readEnv("TURNSTILE_SECRET_KEY")
 });
 
+export const getBigParserConfig = () => ({
+  authId: readEnv("BIGPARSER_AUTH_ID"),
+  baseUrl: (process.env.BIGPARSER_BASE_URL || "https://www.bigparser.com").replace(/\/$/, ""),
+  testGridId: readEnv("BIGPARSER_TEST_GRID_ID")
+});
+
 export const getMissingEnv = () =>
   [
     "OPENAI_API_KEY",
