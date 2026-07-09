@@ -718,6 +718,7 @@ const CandidateDetailPanel = ({
 function App() {
   const [activeTab, setActiveTab] = useState<AppTab>("intake");
   const [adminView, setAdminView] = useState<AdminView>("setup");
+  const [adminMenuExpanded, setAdminMenuExpanded] = useState(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [uploadFile, setUploadFile] = useState<File | null>(null);
   const [reviewFile, setReviewFile] = useState<File | null>(null);
@@ -1629,12 +1630,18 @@ function App() {
                     className={`ds-side-item ${activeTab === "admin" ? "is-active" : ""}`}
                     type="button"
                     data-ds-side-toggle
-                    aria-expanded={activeTab === "admin"}
+                    aria-expanded={adminMenuExpanded}
                     aria-controls="admin-side-submenu"
                     aria-current={activeTab === "admin" ? "page" : undefined}
                     onClick={() => {
+                      if (activeTab === "admin") {
+                        setAdminMenuExpanded((expanded) => !expanded);
+                        return;
+                      }
+
                       setActiveTab("admin");
                       setAdminView("setup");
+                      setAdminMenuExpanded(true);
                     }}
                   >
                     <Settings className="ds-side-icon" aria-hidden="true" />
@@ -1644,8 +1651,8 @@ function App() {
                   <div
                     className="ds-side-submenu atlas-admin-submenu"
                     id="admin-side-submenu"
-                    data-state={activeTab === "admin" ? "expanded" : "collapsed"}
-                    aria-hidden={activeTab !== "admin"}
+                    data-state={adminMenuExpanded ? "expanded" : "collapsed"}
+                    aria-hidden={!adminMenuExpanded}
                   >
                     <button
                       className={`ds-side-subitem ${adminView === "setup" ? "is-active" : ""}`}
@@ -1654,6 +1661,7 @@ function App() {
                       onClick={() => {
                         setActiveTab("admin");
                         setAdminView("setup");
+                        setAdminMenuExpanded(true);
                       }}
                     >
                       <span className="ds-side-subitem-label">Recruiting setup</span>
@@ -1665,6 +1673,7 @@ function App() {
                       onClick={() => {
                         setActiveTab("admin");
                         setAdminView("bigparser");
+                        setAdminMenuExpanded(true);
                       }}
                     >
                       <span className="ds-side-subitem-label">BigParser Test</span>

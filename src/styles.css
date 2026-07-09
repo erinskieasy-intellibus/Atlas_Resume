@@ -82,6 +82,7 @@ button:focus-visible {
   z-index: 5;
   top: 0;
   height: 100vh;
+  overflow: visible;
   --ds-side-footer-height: 124px;
   --ds-side-nav-top-space: 12px;
   --ds-side-brand-text-left: 64px;
@@ -151,9 +152,9 @@ button:focus-visible {
 .collapse-button {
   display: inline-grid;
   position: absolute;
-  top: 14px;
-  right: -15px;
-  z-index: 8;
+  top: 11px;
+  right: -16px;
+  z-index: 20;
   width: 30px;
   height: 30px;
   margin-left: 0;
