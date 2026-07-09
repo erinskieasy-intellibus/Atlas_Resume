@@ -58,7 +58,7 @@ button:focus-visible {
 
 .workspace {
   display: grid;
-  grid-template-columns: 224px minmax(0, 1fr);
+  grid-template-columns: 248px minmax(0, 1fr);
   gap: 0;
   min-height: 100vh;
   margin: 0;
@@ -85,11 +85,11 @@ button:focus-visible {
   height: 100vh;
   display: flex;
   flex-direction: column;
-  padding: 12px 8px 8px;
+  padding: 12px 12px 8px;
   border: 0;
   border-right: 1px solid var(--line);
   border-radius: 0;
-  background: #fafafa;
+  background: #ffffff;
 }
 
 .brand-mark {
@@ -186,20 +186,19 @@ button:focus-visible {
   grid-template-columns: auto minmax(0, 1fr) auto;
   align-items: center;
   gap: 8px;
-  min-height: 36px;
+  min-height: 32px;
   margin: 0 0 8px;
-  padding: 0 8px;
+  padding: 0 6px 0 8px;
   border: 1px solid #dedede;
-  border-radius: var(--radius);
+  border-radius: 10px;
+  color: var(--muted);
   background: #ffffff;
+  text-align: left;
+  transition: border-color 120ms ease;
 }
 
-.sidebar-search input {
-  min-height: 30px;
-  border: 0;
-  border-radius: 0;
-  padding: 0;
-  box-shadow: none;
+.sidebar-search:hover {
+  border-color: #c6cdd8;
 }
 
 .sidebar-search kbd,
@@ -207,49 +206,71 @@ button:focus-visible {
   min-width: 23px;
   min-height: 23px;
   padding: 0 4px;
-  border: 1px solid #dedede;
   border-radius: 7px;
   color: #555;
-  background: #fbfbfb;
   font-size: 11px;
   line-height: 21px;
   text-align: center;
 }
 
+.sidebar-search kbd {
+  background: transparent;
+}
+
+.command-palette-input kbd {
+  border: 1px solid #dedede;
+  background: #fbfbfb;
+}
+
 .nav-stack {
   display: grid;
-  gap: 1px;
+  gap: 2px;
   margin-top: 0;
+}
+
+.nav-group-label {
+  margin: 16px 0 8px;
+  padding: 0 12px;
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 600;
 }
 
 .nav-stack button {
   display: flex;
   align-items: center;
-  gap: 8px;
-  min-height: 34px;
+  gap: 12px;
+  min-height: 32px;
   border: 0;
   border-radius: var(--radius);
-  color: #4b5563;
+  color: #1f2937;
   background: transparent;
-  padding: 0 12px;
+  padding: 0 8px;
   font-size: 13px;
-  font-weight: 600;
+  font-weight: 500;
+  transition: background 120ms ease;
+}
+
+.nav-stack button:hover {
+  background: #f6f6f6;
 }
 
 .nav-stack svg {
-  width: 16px;
-  height: 16px;
+  width: 14px;
+  height: 14px;
+  stroke-width: 1.5;
+  color: var(--muted);
+}
+
+.nav-stack svg.nav-chevron {
+  margin-left: auto;
+  color: #9aa3b2;
 }
 
 .nav-stack button.active {
   color: var(--ink);
-  background: #e9e9e9;
-}
-
-.nav-divider {
-  height: 1px;
-  margin: 8px 0;
-  background: var(--line);
+  background: #f1f1f1;
+  font-weight: 600;
 }
 
 .sidebar-stat {

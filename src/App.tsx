@@ -1385,7 +1385,6 @@ function App() {
               </div>
               <div className="brand-copy">
                 <strong>Atlas Resumes</strong>
-                <span>Production prototype</span>
               </div>
               <span className="plan-pill">{isAdmin ? "Admin" : isAuthenticated ? "User" : "Public"}</span>
               <button
@@ -1399,42 +1398,50 @@ function App() {
               </button>
             </div>
 
-            <label className="sidebar-search">
+            <button className="sidebar-search" type="button" onClick={() => setPaletteOpen(true)}>
               <Search size={16} />
-              <input placeholder="Find..." onFocus={() => setActiveTab("search")} />
-              <kbd>F</kbd>
-            </label>
+              <span>Quick search...</span>
+              <kbd>Ctrl K</kbd>
+            </button>
 
             <nav className="nav-stack" aria-label="Primary">
+              <span className="nav-group-label">Workflow</span>
               <button className={activeTab === "intake" ? "active" : ""} onClick={() => setActiveTab("intake")}>
                 <UploadCloud size={16} />
                 <span>Intake</span>
+                <ChevronRight size={16} className="nav-chevron" />
               </button>
               <button className={activeTab === "review" ? "active" : ""} onClick={() => setActiveTab("review")}>
                 <UserRound size={16} />
                 <span>Review</span>
+                <ChevronRight size={16} className="nav-chevron" />
               </button>
               <button className={activeTab === "search" ? "active" : ""} onClick={() => setActiveTab("search")}>
                 <Search size={16} />
                 <span>Search</span>
+                <ChevronRight size={16} className="nav-chevron" />
               </button>
-              <div className="nav-divider" />
+              <span className="nav-group-label">System</span>
               <button type="button">
                 <FileText size={16} />
                 <span>Resume Files</span>
+                <ChevronRight size={16} className="nav-chevron" />
               </button>
               <button type="button">
                 <Database size={16} />
                 <span>Vector Store</span>
+                <ChevronRight size={16} className="nav-chevron" />
               </button>
               <button type="button">
                 <ShieldCheck size={16} />
                 <span>API Health</span>
+                <ChevronRight size={16} className="nav-chevron" />
               </button>
               {isAdmin && (
                 <button className={activeTab === "admin" ? "active" : ""} onClick={() => setActiveTab("admin")}>
                   <Settings size={16} />
                   <span>Admin Console</span>
+                  <ChevronRight size={16} className="nav-chevron" />
                 </button>
               )}
             </nav>
