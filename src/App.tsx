@@ -63,9 +63,11 @@ import {
 import {
   ApiError,
   type AuthUser,
+  type BigParserColumnDictionaryEntry,
   type BigParserTestInput,
   type BigParserTestResponse,
   type BigParserTestRow,
+  claimBigParserBlankColumn,
   extractResume,
   fetchBigParserTest,
   fetchCaptchaConfig,
@@ -76,6 +78,7 @@ import {
   fetchResumeUrl,
   insertBigParserTestRow,
   logoutCurrentUser,
+  renameBigParserColumn,
   saveCandidate,
   saveJobPosting,
   searchCandidates,
@@ -209,6 +212,11 @@ const emptyBigParserForm: BigParserTestInput = {
   role: "",
   notes: "",
   source: "Atlas admin test"
+};
+
+const emptyBigParserColumnForm = {
+  name: "",
+  description: ""
 };
 
 const formatEndpoint = (endpoint: string) => {
@@ -757,7 +765,9 @@ function App() {
   const [intakeJobStatus, setIntakeJobStatus] = useState<AsyncStatus>("idle");
   const [bigParserStatus, setBigParserStatus] = useState<AsyncStatus>("idle");
   const [bigParserRows, setBigParserRows] = useState<BigParserTestRow[]>([]);
-  const [bigParserColumns, setBigParserColumns] = useState<string[]>([]);
+  const [bigParserDataDictionary, setBigParserDataDictionary] = useState<BigParserColumnDictionaryEntry[]>([]);
+  const [bigParserColumnDrafts, setBigParserColumnDrafts] = useState<Record<string, { name: string; description: string }>>({});
+  const [bigParserNewColumn, setBigParserNewColumn] = useState(emptyBigParserColumnForm);
   const [bigParserMissingColumns, setBigParserMissingColumns] = useState<string[]>([]);
   const [bigParserRefreshedAt, setBigParserRefreshedAt] = useState("");
   const [bigParserForm, setBigParserForm] = useState<BigParserTestInput>(emptyBigParserForm);
@@ -792,6 +802,12 @@ function App() {
     intakeJobStatus === "working" ||
     captchaStatus === "working" ||
     bigParserStatus === "working";
+  const bigParserBlankColumnCount = useMemo(
+    () => bigParserDataDictionary.filter((column) => column.isBlank).length,
+    [bigParserDataDictionary]
+  );
+  const getBigParserColumnName = (columnId: string, fallback: string) =>
+    bigParserDataDictionary.find((column) => column.id === columnId)?.name || fallback;
   const currentResumeName = uploadFile?.name || reviewFile?.name || savedCandidate?.resume_file_name || "";
   const pipelineStages = useMemo<PipelineStage[]>(() => {
     const hasResume = Boolean(uploadFile || reviewFile || savedCandidate);
@@ -888,10 +904,38 @@ function App() {
   };
 
   const applyBigParserSnapshot = (result: BigParserTestResponse) => {
-    setBigParserColumns(result.columns);
+    const dataDictionary = result.dataDictionary ?? [];
+    setBigParserDataDictionary(dataDictionary);
+    setBigParserColumnDrafts(
+      dataDictionary.reduce<Record<string, { name: string; description: string }>>(
+        (current, column) => ({
+          ...current,
+          [column.id]: {
+            name: column.name,
+            description: column.description
+          }
+        }),
+        {}
+      )
+    );
     setBigParserMissingColumns(result.missingColumns);
     setBigParserRows(result.rows);
     setBigParserRefreshedAt(result.refreshedAt);
+  };
+
+  const updateBigParserColumnDraft = (
+    columnId: string,
+    key: "name" | "description",
+    value: string
+  ) => {
+    setBigParserColumnDrafts((current) => ({
+      ...current,
+      [columnId]: {
+        name: current[columnId]?.name ?? "",
+        description: current[columnId]?.description ?? "",
+        [key]: value
+      }
+    }));
   };
 
   const handleBigParserRefresh = async () => {
@@ -923,6 +967,64 @@ function App() {
       setBigParserStatus("error");
       const { message, ...meta } = getErrorActivity(error, "BigParser column setup failed.");
       recordActivity("BigParser setup", "error", message, meta);
+    }
+  };
+
+  const handleBigParserColumnRename = async (column: BigParserColumnDictionaryEntry) => {
+    const draft = bigParserColumnDrafts[column.id] ?? {
+      name: column.name,
+      description: column.description
+    };
+    const name = draft.name.trim();
+
+    if (!name) {
+      recordActivity("BigParser columns", "error", "Column name is required before saving.");
+      return;
+    }
+
+    setBigParserStatus("working");
+    recordActivity("BigParser columns", "working", `Saving ${name} in the data dictionary.`);
+
+    try {
+      const result = await renameBigParserColumn({
+        columnId: column.id,
+        name,
+        description: draft.description.trim()
+      });
+      applyBigParserSnapshot(result);
+      setBigParserStatus("done");
+      recordActivity("BigParser columns", "done", `${name} is linked to column ID ${column.id}.`);
+    } catch (error) {
+      setBigParserStatus("error");
+      const { message, ...meta } = getErrorActivity(error, "BigParser column rename failed.");
+      recordActivity("BigParser columns", "error", message, meta);
+    }
+  };
+
+  const handleBigParserColumnCreate = async () => {
+    const name = bigParserNewColumn.name.trim();
+
+    if (!name) {
+      recordActivity("BigParser columns", "error", "Column name is required before adding a column.");
+      return;
+    }
+
+    setBigParserStatus("working");
+    recordActivity("BigParser columns", "working", `Claiming a blank column for ${name}.`);
+
+    try {
+      const result = await claimBigParserBlankColumn({
+        name,
+        description: bigParserNewColumn.description.trim()
+      });
+      applyBigParserSnapshot(result);
+      setBigParserNewColumn(emptyBigParserColumnForm);
+      setBigParserStatus("done");
+      recordActivity("BigParser columns", "done", `${name} is now tracked in the data dictionary.`);
+    } catch (error) {
+      setBigParserStatus("error");
+      const { message, ...meta } = getErrorActivity(error, "BigParser column create failed.");
+      recordActivity("BigParser columns", "error", message, meta);
     }
   };
 
@@ -2686,12 +2788,16 @@ function App() {
 
                       <div className="admin-summary-row bigparser-summary-row">
                         <div>
-                          <strong>{bigParserColumns.length}</strong>
-                          <span>columns detected</span>
+                          <strong>{bigParserDataDictionary.filter((column) => column.tracked).length}</strong>
+                          <span>tracked columns</span>
+                        </div>
+                        <div>
+                          <strong>{bigParserBlankColumnCount}</strong>
+                          <span>blank columns</span>
                         </div>
                         <div>
                           <strong>{bigParserMissingColumns.length}</strong>
-                          <span>missing columns</span>
+                          <span>missing defaults</span>
                         </div>
                         <div>
                           <strong>{bigParserRows.length}</strong>
@@ -2709,6 +2815,91 @@ function App() {
 
                       {bigParserStatus === "working" && (
                         <InlineLoader label="Syncing BigParser" detail="Calling the Vercel API function for the test grid." />
+                      )}
+                    </div>
+
+                    <div className="admin-section">
+                      <div className="section-heading">
+                        <div>
+                          <span className="eyebrow">Data dictionary</span>
+                          <h3>Column library</h3>
+                        </div>
+                        <button
+                          className="save-action"
+                          type="button"
+                          onClick={handleBigParserColumnCreate}
+                          disabled={bigParserStatus === "working"}
+                        >
+                          {bigParserStatus === "working" ? <Loader2 className="spin" size={16} /> : <Plus size={16} />}
+                          <span>Add column</span>
+                        </button>
+                      </div>
+
+                      <div className="bigparser-column-create">
+                        <TextField
+                          label="New column"
+                          value={bigParserNewColumn.name}
+                          onChange={(value) => setBigParserNewColumn((current) => ({ ...current, name: value }))}
+                          placeholder="Screening status"
+                        />
+                        <TextField
+                          label="Description"
+                          value={bigParserNewColumn.description}
+                          onChange={(value) => setBigParserNewColumn((current) => ({ ...current, description: value }))}
+                          placeholder="Current recruiting workflow status."
+                        />
+                      </div>
+
+                      {bigParserDataDictionary.length > 0 && (
+                        <div className="bigparser-column-library" aria-label="BigParser data dictionary">
+                          <div className="bigparser-column-header">
+                            <span>ID</span>
+                            <span>Name</span>
+                            <span>Description</span>
+                            <span>Status</span>
+                            <span />
+                          </div>
+                          {bigParserDataDictionary.map((column) => {
+                            const draft = bigParserColumnDrafts[column.id] ?? {
+                              name: column.name,
+                              description: column.description
+                            };
+
+                            return (
+                              <div
+                                className={`bigparser-column-row ${column.isBlank ? "is-blank" : ""}`}
+                                key={`${column.id}-${column.position}`}
+                              >
+                                <code title={column.columnId}>{column.id}</code>
+                                <input
+                                  aria-label={`${column.id} name`}
+                                  value={draft.name}
+                                  onChange={(event) => updateBigParserColumnDraft(column.id, "name", event.target.value)}
+                                />
+                                <textarea
+                                  aria-label={`${column.id} description`}
+                                  value={draft.description}
+                                  onChange={(event) =>
+                                    updateBigParserColumnDraft(column.id, "description", event.target.value)
+                                  }
+                                  rows={2}
+                                />
+                                <span className={`bigparser-column-status ${column.isBlank ? "is-blank" : ""}`}>
+                                  {column.isBlank ? "Blank" : "Tracked"}
+                                </span>
+                                <button
+                                  className="secondary-action"
+                                  type="button"
+                                  onClick={() => handleBigParserColumnRename(column)}
+                                  disabled={bigParserStatus === "working"}
+                                >
+                                  {bigParserStatus === "working" ? <Loader2 className="spin" size={16} /> : <Check size={16} />}
+                                  <span>Save</span>
+                                </button>
+                              </div>
+                            );
+                          })}
+                        </div>
                       )}
                     </div>
 
@@ -2788,11 +2979,11 @@ function App() {
                       {bigParserRows.length > 0 && (
                         <div className="bigparser-table" aria-label="BigParser test rows">
                           <div className="bigparser-table-header">
-                            <span>Name</span>
-                            <span>Email</span>
-                            <span>Role</span>
-                            <span>Notes</span>
-                            <span>Source</span>
+                            <span>{getBigParserColumnName("name", "Name")}</span>
+                            <span>{getBigParserColumnName("email", "Email")}</span>
+                            <span>{getBigParserColumnName("role", "Role")}</span>
+                            <span>{getBigParserColumnName("notes", "Notes")}</span>
+                            <span>{getBigParserColumnName("source", "Source")}</span>
                           </div>
                           {bigParserRows.map((row, index) => (
                             <div className="bigparser-table-row" key={row.rowId || `${row.name}-${row.email}-${index}`}>

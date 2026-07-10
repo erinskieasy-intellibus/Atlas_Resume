@@ -1696,8 +1696,95 @@ select:focus {
 }
 
 .bigparser-summary-row {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   border: 1px solid var(--line);
   border-radius: var(--radius);
+}
+
+.bigparser-column-create {
+  display: grid;
+  grid-template-columns: minmax(220px, 0.75fr) minmax(260px, 1fr);
+  gap: 8px;
+}
+
+.bigparser-column-library {
+  display: grid;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+}
+
+.bigparser-column-header,
+.bigparser-column-row {
+  display: grid;
+  grid-template-columns: 0.8fr minmax(160px, 1fr) minmax(220px, 1.4fr) 82px 94px;
+  gap: 8px;
+  align-items: center;
+  min-height: 44px;
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--line);
+}
+
+.bigparser-column-header {
+  color: var(--muted);
+  background: #f8fafc;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.bigparser-column-row:last-child {
+  border-bottom: 0;
+}
+
+.bigparser-column-row.is-blank {
+  background: #fbfcff;
+}
+
+.bigparser-column-row code {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: #344054;
+  font-size: 12px;
+}
+
+.bigparser-column-row input,
+.bigparser-column-row textarea {
+  width: 100%;
+  min-width: 0;
+  border: 1px solid #d8dde6;
+  border-radius: var(--radius);
+  color: var(--ink);
+  background: #ffffff;
+  font: inherit;
+}
+
+.bigparser-column-row input {
+  min-height: 34px;
+  padding: 0 10px;
+}
+
+.bigparser-column-row textarea {
+  min-height: 42px;
+  padding: 8px 10px;
+  resize: vertical;
+}
+
+.bigparser-column-status {
+  justify-self: start;
+  border: 1px solid #c7d7fe;
+  border-radius: 999px;
+  padding: 4px 8px;
+  color: #1d4ed8;
+  background: #eff6ff;
+  font-size: 11px;
+  font-weight: 800;
+}
+
+.bigparser-column-status.is-blank {
+  border-color: #e4e7ec;
+  color: #667085;
+  background: #f9fafb;
 }
 
 .bigparser-chip-list {
@@ -2209,6 +2296,9 @@ select:focus {
   .admin-summary-row,
   .field-config-header,
   .field-config-row,
+  .bigparser-column-create,
+  .bigparser-column-header,
+  .bigparser-column-row,
   .bigparser-table-header,
   .bigparser-table-row,
   .bigparser-form-grid {
@@ -2216,6 +2306,7 @@ select:focus {
   }
 
   .field-config-header,
+  .bigparser-column-header,
   .bigparser-table-header {
     display: none;
   }

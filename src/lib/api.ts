@@ -80,11 +80,23 @@ export interface BigParserTestRow {
   notes?: string;
   source?: string;
   createdAt?: string;
+  dataDictionary?: string;
+}
+
+export interface BigParserColumnDictionaryEntry {
+  id: string;
+  columnId: string;
+  name: string;
+  description: string;
+  position: number;
+  isBlank: boolean;
+  tracked: boolean;
 }
 
 export interface BigParserTestResponse {
   gridId: string;
   columns: string[];
+  dataDictionary: BigParserColumnDictionaryEntry[];
   missingColumns: string[];
   rows: BigParserTestRow[];
   refreshedAt: string;
@@ -311,6 +323,43 @@ export const setupBigParserTestColumns = async (): Promise<BigParserTestResponse
   const response = await fetch("/api/admin/bigparser-test", {
     method: "PUT",
     credentials: "same-origin"
+  });
+  return readJson<BigParserTestResponse>(response);
+};
+
+export const renameBigParserColumn = async (input: {
+  columnId: string;
+  name: string;
+  description: string;
+}): Promise<BigParserTestResponse> => {
+  const response = await fetch("/api/admin/bigparser-test", {
+    method: "PATCH",
+    credentials: "same-origin",
+    headers: {
+      "Content-Type": "application/json"
+    },
+    body: JSON.stringify({
+      action: "rename_column",
+      ...input
+    })
+  });
+  return readJson<BigParserTestResponse>(response);
+};
+
+export const claimBigParserBlankColumn = async (input: {
+  name: string;
+  description: string;
+}): Promise<BigParserTestResponse> => {
+  const response = await fetch("/api/admin/bigparser-test", {
+    method: "PATCH",
+    credentials: "same-origin",
+    headers: {
+      "Content-Type": "application/json"
+    },
+    body: JSON.stringify({
+      action: "claim_blank_column",
+      ...input
+    })
   });
   return readJson<BigParserTestResponse>(response);
 };
