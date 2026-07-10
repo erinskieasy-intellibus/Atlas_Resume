@@ -329,6 +329,8 @@ export const setupBigParserTestColumns = async (): Promise<BigParserTestResponse
 
 export const renameBigParserColumn = async (input: {
   columnId: string;
+  columnPosition: number;
+  existingColumnName: string;
   name: string;
   description: string;
 }): Promise<BigParserTestResponse> => {

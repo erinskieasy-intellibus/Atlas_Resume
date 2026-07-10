@@ -14,6 +14,13 @@ import { badRequest, json, methodNotAllowed, serverError } from "../lib/http.js"
 
 const trimValue = (value: unknown) => (typeof value === "string" ? value.trim() : "");
 
+const parseNumberValue = (value: unknown) => {
+  if (typeof value === "number" && Number.isInteger(value)) return value;
+  if (typeof value !== "string" || !value.trim()) return undefined;
+  const parsed = Number.parseInt(value, 10);
+  return Number.isInteger(parsed) ? parsed : undefined;
+};
+
 const parseInput = async (request: Request): Promise<BigParserTestInput> => {
   const body = (await request.json()) as Record<string, unknown>;
   return {
@@ -39,6 +46,8 @@ const parseColumnAction = async (
       action,
       input: {
         columnId: trimValue(body.columnId),
+        columnPosition: parseNumberValue(body.columnPosition),
+        existingColumnName: trimValue(body.existingColumnName),
         name: trimValue(body.name),
         description: trimValue(body.description)
       }

@@ -49,6 +49,8 @@ export interface BigParserSnapshot {
 
 export interface BigParserColumnRenameInput {
   columnId: string;
+  columnPosition?: number;
+  existingColumnName?: string;
   name: string;
   description?: string;
 }
@@ -264,6 +266,24 @@ const extractColumnNames = (metadata: unknown): string[] => extractColumnMetadat
 
 const findDictionaryColumn = (dictionary: BigParserColumnDictionaryEntry[], columnId: string) =>
   dictionary.find((column) => column.id === columnId || column.columnId === columnId);
+
+const findDictionaryColumnForRename = (
+  dictionary: BigParserColumnDictionaryEntry[],
+  input: Pick<BigParserColumnRenameInput, "columnId" | "columnPosition" | "existingColumnName">
+) => {
+  if (typeof input.columnPosition === "number") {
+    const positionedColumn = dictionary.find((column) => {
+      if (column.position !== input.columnPosition) return false;
+      if (input.columnId && (column.columnId === input.columnId || column.id === input.columnId)) return true;
+      if (input.existingColumnName && column.name === input.existingColumnName) return true;
+      return !input.columnId && !input.existingColumnName;
+    });
+
+    if (positionedColumn) return positionedColumn;
+  }
+
+  return findDictionaryColumn(dictionary, input.columnId);
+};
 
 const resolveLibraryColumn = (dictionary: BigParserColumnDictionaryEntry[], column: BigParserTestColumn) =>
   findDictionaryColumn(dictionary, column.id) ||
@@ -493,7 +513,7 @@ export const renameBigParserColumn = async (input: BigParserColumnRenameInput): 
   }
 
   const dataDictionary = extractColumnMetadata(await getBigParserMetadata());
-  const column = findDictionaryColumn(dataDictionary, input.columnId);
+  const column = findDictionaryColumnForRename(dataDictionary, input);
 
   if (!column) {
     throw new BigParserRequestError("Column was not found in the BigParser data dictionary.", "column_rename", 404, {
