@@ -460,21 +460,14 @@ export const insertBigParserTestRow = async (input: BigParserTestInput): Promise
   return getBigParserSnapshot();
 };
 
-const buildColumnUpdatePayload = (
-  column: BigParserColumnDictionaryEntry,
-  name: string,
-  description: string,
-  id = column.id
-) => ({
-  columnId: column.columnId,
-  id: column.columnId,
-  oldColumnName: column.name,
-  columnName: name,
-  newColumnName: name,
-  columnDesc: withAtlasColumnId(id, description),
-  description: withAtlasColumnId(id, description),
-  columnIndex: column.position,
-  columnPosition: column.position + 1
+const buildColumnRenamePayload = (column: BigParserColumnDictionaryEntry, name: string) => ({
+  columns: [
+    {
+      columnIndex: String(column.position + 1),
+      existingColumnName: column.name,
+      newColumnName: name
+    }
+  ]
 });
 
 const updateBigParserColumn = async (
@@ -484,36 +477,13 @@ const updateBigParserColumn = async (
   id = column.id
 ) => {
   const { testGridId } = getBigParserConfig();
-  const update = buildColumnUpdatePayload(column, name, description, id);
-  const attempts = [
-    {
-      path: `/grid/${testGridId}/update_columns`,
-      body: { updatedColumns: [update] }
-    },
-    {
-      path: `/grid/${testGridId}/update_columns`,
-      body: { columns: [update] }
-    },
-    {
-      path: `/grid/${testGridId}/columns/update`,
-      body: update
-    }
-  ];
-  const failures: unknown[] = [];
+  void description;
+  void id;
 
-  for (const attempt of attempts) {
-    try {
-      await requestBigParser<unknown>(attempt.path, "column_rename", {
-        method: "POST",
-        body: JSON.stringify(attempt.body)
-      });
-      return;
-    } catch (error) {
-      failures.push(error instanceof BigParserRequestError ? error.details : error);
-    }
-  }
-
-  throw new BigParserRequestError("BigParser column rename failed.", "column_rename", 502, { attempts: failures });
+  await requestBigParser<unknown>(`/grid/${testGridId}/rename_columns`, "column_rename", {
+    method: "PUT",
+    body: JSON.stringify(buildColumnRenamePayload(column, name))
+  });
 };
 
 export const renameBigParserColumn = async (input: BigParserColumnRenameInput): Promise<BigParserSnapshot> => {
