@@ -1,4 +1,6 @@
 @import url("./side-menu.tokens.css");
+@import url("../primitives/site-icon.css");
+@import url("../primitives/pill.css");
 
 .ds-side-panel,
 .ds-side-panel *,
@@ -56,6 +58,8 @@
 }
 
 .ds-side-nav {
+  position: relative;
+  z-index: 1;
   flex: 1 1 auto;
   min-block-size: 0;
   overflow-x: hidden;
@@ -240,6 +244,7 @@
 
 .ds-side-footer {
   position: relative;
+  z-index: 2;
   flex: 0 0 var(--ds-side-footer-height);
   background: var(--ds-side-surface);
 }
@@ -251,11 +256,105 @@
   inset-block-start: 0;
   block-size: 1px;
   background: var(--ds-side-border);
+  transition: opacity var(--ds-side-motion-hover);
 }
 
 .ds-side-footer .ds-side-item {
   margin-block-start: var(--ds-side-footer-item-top);
   margin-block-end: var(--ds-side-footer-bottom-space);
+}
+
+.ds-side-account {
+  inline-size: calc(100% - (var(--ds-side-account-margin) * 2));
+  block-size: var(--ds-side-account-height);
+  display: grid;
+  grid-template-columns: var(--ds-side-account-avatar-size) minmax(0, 1fr) auto;
+  align-items: center;
+  column-gap: var(--ds-side-account-column-gap);
+  margin: var(--ds-side-account-margin);
+  padding-inline: var(--ds-side-account-padding-inline);
+  border: 0;
+  border-radius: var(--ds-side-radius);
+  background: transparent;
+  color: var(--ds-side-text-default);
+  cursor: pointer;
+  font-family: var(--ds-side-font-family);
+  letter-spacing: var(--ds-side-letter-spacing);
+  text-align: start;
+  transition:
+    background-color var(--ds-side-motion-hover),
+    inline-size var(--ds-side-motion-chevron),
+    opacity var(--ds-side-motion-hover),
+    transform var(--ds-side-motion-submenu);
+}
+
+.ds-side-account:hover,
+.ds-side-account:focus-visible {
+  background: var(--ds-side-hover-bg);
+  outline: none;
+}
+
+.ds-side-account__avatar {
+  inline-size: var(--ds-side-account-avatar-size);
+  block-size: var(--ds-side-account-avatar-size);
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  border-radius: 50%;
+  background:
+    radial-gradient(circle at 62% 30%, rgb(255 255 255 / 54%) 0 10%, transparent 11%),
+    linear-gradient(135deg, #4c423c, #aa8972 48%, #2d3743);
+  color: var(--ds-color-white);
+  font: var(--ds-font-weight-control) 11px / 1 var(--ds-side-font-family);
+}
+
+.ds-side-account__identity {
+  min-inline-size: 0;
+  display: grid;
+  gap: 1px;
+  transition:
+    opacity var(--ds-side-motion-hover),
+    transform var(--ds-side-motion-submenu);
+}
+
+.ds-side-account__name,
+.ds-side-account__email {
+  display: block;
+  overflow: hidden;
+  font-size: var(--ds-side-font-size);
+  line-height: 18px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ds-side-account__name {
+  color: var(--ds-side-text-default);
+  font-weight: var(--ds-font-weight-control);
+}
+
+.ds-side-account__email {
+  color: var(--ds-side-text-muted);
+  font-weight: var(--ds-font-weight-normal);
+}
+
+.ds-side-account__role {
+  transition:
+    opacity var(--ds-side-motion-hover),
+    transform var(--ds-side-motion-submenu);
+}
+
+.ds-side-panel.is-collapsed .ds-side-account {
+  inline-size: var(--ds-side-account-collapsed-width);
+  grid-template-columns: var(--ds-side-account-avatar-size);
+  column-gap: 0;
+  padding-inline: 2px;
+}
+
+.ds-side-panel.is-collapsed .ds-side-account__identity,
+.ds-side-panel.is-collapsed .ds-side-account__role {
+  opacity: 0;
+  pointer-events: none;
+  transform: translateX(-10px);
 }
 
 @media (prefers-reduced-motion: reduce) {

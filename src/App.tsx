@@ -500,6 +500,22 @@ const GoogleLogo = () => (
   </svg>
 );
 
+const LoginBrandRow = () => (
+  <div className="ds-login__brand-row atlas-login__brand-row" aria-hidden="true">
+    <div className="ds-login__provider-icon ds-login__provider-icon--google atlas-login__provider-icon">
+      <GoogleLogo />
+    </div>
+    <div className="ds-login__connector">
+      <span></span>
+      <span></span>
+      <span></span>
+    </div>
+    <div className="ds-login__provider-icon atlas-login__provider-icon atlas-login__site-mark">
+      <Layers3 size={22} />
+    </div>
+  </div>
+);
+
 const AuthPage = ({
   title,
   body,
@@ -513,47 +529,49 @@ const AuthPage = ({
   onSignIn: () => void;
   onBack?: () => void;
 }) => (
-  <main className="auth-page">
-    <div className="auth-page-brand">
-      <div className="brand-icon">
-        <Layers3 size={16} />
-      </div>
-      <strong>Atlas Resumes</strong>
-    </div>
-    <div className="auth-card">
-      <div className="auth-mark">
-        <ShieldCheck size={22} />
-      </div>
-      <span className="eyebrow">Google sign-in</span>
-      <h1>{title}</h1>
-      <p>{body}</p>
-      <button className="google-signin-button" type="button" onClick={onSignIn} disabled={authStatus === "loading"}>
-        {authStatus === "loading" ? <Loader2 className="spin" size={18} /> : <GoogleLogo />}
-        <span>{authStatus === "loading" ? "Checking session" : "Continue with Google"}</span>
-      </button>
-      {onBack && (
-        <button className="auth-back" type="button" onClick={onBack}>
-          <ChevronLeft size={16} />
-          <span>Back to application</span>
+  <main className="auth-page ds-login-page">
+    <section className="ds-login atlas-login" aria-labelledby="auth-title">
+      <LoginBrandRow />
+      <h1 className="ds-login__title" id="auth-title">
+        {title}
+      </h1>
+      <p className="ds-login__copy">{body}</p>
+      <div className="ds-login__actions">
+        <button className="ds-pill-button" type="button" onClick={onSignIn} disabled={authStatus === "loading"}>
+          <span className="ds-pill-button__icon" aria-hidden="true">
+            {authStatus === "loading" ? <Loader2 className="spin" size={18} /> : <GoogleLogo />}
+          </span>
+          <span>{authStatus === "loading" ? "Checking session" : "Continue with Google"}</span>
         </button>
+        {onBack && (
+          <button className="ds-pill-button" type="button" onClick={onBack}>
+            <span className="ds-pill-button__icon" aria-hidden="true">
+              <ChevronLeft size={18} />
+            </span>
+            <span>Back to application</span>
+          </button>
+        )}
+      </div>
+      {onBack && (
+        <div className="atlas-login__footnote">Job-linked intake remains available after returning.</div>
       )}
-    </div>
-    <span className="auth-footnote">Secured with Google OAuth. No passwords are stored.</span>
+      {!onBack && <div className="atlas-login__footnote">Secured with Google OAuth. No passwords are stored.</div>}
+    </section>
   </main>
 );
 
 const AuthLoadingPage = () => (
-  <main className="auth-page">
-    <div className="auth-page-brand">
-      <div className="brand-icon">
-        <Layers3 size={16} />
-      </div>
-      <strong>Atlas Resumes</strong>
-    </div>
-    <div className="auth-loading" role="status">
-      <Loader2 className="spin" size={16} />
-      <span>Checking your session...</span>
-    </div>
+  <main className="auth-page ds-login-page">
+    <section className="ds-login atlas-login" aria-labelledby="auth-loading-title">
+      <LoginBrandRow />
+      <h1 className="ds-login__title" id="auth-loading-title">
+        Atlas Resumes
+      </h1>
+      <p className="ds-login__copy auth-loading" role="status">
+        <Loader2 className="spin" size={16} />
+        <span>Checking your session...</span>
+      </p>
+    </section>
   </main>
 );
 
@@ -3051,64 +3069,80 @@ function App() {
       </section>
 
       {paletteOpen && (
-        <div className="command-palette-overlay" onClick={() => setPaletteOpen(false)}>
-          <div
-            className="command-palette"
+        <div className="ds-modal-overlay is-open atlas-command-overlay" onClick={() => setPaletteOpen(false)}>
+          <section
+            className="ds-modal atlas-command-palette"
             role="dialog"
             aria-modal="true"
             aria-label="Command palette"
             onClick={(event) => event.stopPropagation()}
           >
-            <label className="command-palette-input">
-              <Search size={16} />
-              <input
-                autoFocus
-                value={paletteQuery}
-                onChange={(event) => {
-                  setPaletteQuery(event.target.value);
-                  setPaletteIndex(0);
-                }}
-                onKeyDown={(event) => {
-                  if (event.key === "ArrowDown") {
-                    event.preventDefault();
-                    setPaletteIndex((index) =>
-                      filteredPaletteCommands.length ? (index + 1) % filteredPaletteCommands.length : 0
-                    );
-                  } else if (event.key === "ArrowUp") {
-                    event.preventDefault();
-                    setPaletteIndex((index) =>
-                      filteredPaletteCommands.length
-                        ? (index - 1 + filteredPaletteCommands.length) % filteredPaletteCommands.length
-                        : 0
-                    );
-                  } else if (event.key === "Enter") {
-                    const command = filteredPaletteCommands[paletteIndex];
-                    if (command) runPaletteCommand(command);
-                  }
-                }}
-                placeholder="Type a command..."
-                aria-label="Search commands"
-              />
-              <kbd>Esc</kbd>
-            </label>
-            <ul className="command-palette-list">
-              {filteredPaletteCommands.length === 0 && <li className="command-palette-empty">No matching commands.</li>}
-              {filteredPaletteCommands.map((command, index) => (
-                <li key={command.id}>
-                  <button
-                    type="button"
-                    className={index === paletteIndex ? "active" : ""}
-                    onMouseEnter={() => setPaletteIndex(index)}
-                    onClick={() => runPaletteCommand(command)}
-                  >
-                    <command.icon size={16} />
-                    <span>{command.label}</span>
-                    <small>{command.hint}</small>
-                  </button>
-                </li>
-              ))}
-            </ul>
-          </div>
+            <header className="ds-modal__header">
+              <label className="ds-command-search">
+                <Search className="ds-command-search__icon" aria-hidden="true" />
+                <input
+                  className="ds-command-search__input"
+                  autoFocus
+                  value={paletteQuery}
+                  onChange={(event) => {
+                    setPaletteQuery(event.target.value);
+                    setPaletteIndex(0);
+                  }}
+                  onKeyDown={(event) => {
+                    if (event.key === "ArrowDown") {
+                      event.preventDefault();
+                      setPaletteIndex((index) =>
+                        filteredPaletteCommands.length ? (index + 1) % filteredPaletteCommands.length : 0
+                      );
+                    } else if (event.key === "ArrowUp") {
+                      event.preventDefault();
+                      setPaletteIndex((index) =>
+                        filteredPaletteCommands.length
+                          ? (index - 1 + filteredPaletteCommands.length) % filteredPaletteCommands.length
+                          : 0
+                      );
+                    } else if (event.key === "Enter") {
+                      const command = filteredPaletteCommands[paletteIndex];
+                      if (command) runPaletteCommand(command);
+                    }
+                  }}
+                  placeholder="Type a command..."
+                  aria-label="Search commands"
+                />
+                <kbd className="ds-kbd">Esc</kbd>
+              </label>
+            </header>
+            <div className="ds-modal__body atlas-command-body">
+              {filteredPaletteCommands.length === 0 ? (
+                <div className="atlas-command-empty">No matching commands.</div>
+              ) : (
+                <>
+                  <div className="ds-command-heading">Commands</div>
+                  <div className="atlas-command-list">
+                    {filteredPaletteCommands.map((command, index) => (
+                      <button
+                        key={command.id}
+                        type="button"
+                        className={`ds-command-row ${index === paletteIndex ? "is-active" : ""}`}
+                        onMouseEnter={() => setPaletteIndex(index)}
+                        onClick={() => runPaletteCommand(command)}
+                      >
+                        <command.icon className="ds-command-row__icon" aria-hidden="true" />
+                        <strong className="ds-command-row__prefix">{command.hint}</strong>
+                        <span className="ds-command-row__dash" aria-hidden="true"></span>
+                        <span className="ds-command-row__description">{command.label}</span>
+                      </button>
+                    ))}
+                  </div>
+                </>
+              )}
+            </div>
+            <footer className="ds-modal__footer">
+              <kbd className="ds-kbd">Up</kbd>
+              <kbd className="ds-kbd">Down</kbd>
+              <span>to navigate</span>
+            </footer>
+          </section>
         </div>
       )}
     </main>

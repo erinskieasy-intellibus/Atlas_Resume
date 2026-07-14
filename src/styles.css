@@ -1,21 +1,21 @@
 :root {
   color-scheme: light;
   font-family:
-    Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-  color: #111827;
-  background: #f4f5f7;
+    var(--ds-font-family-ui, "Geist", ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif);
+  color: var(--ds-color-text-default, #111827);
+  background: var(--ds-color-surface, #f4f5f7);
   font-synthesis: none;
   text-rendering: optimizeLegibility;
   -webkit-font-smoothing: antialiased;
-  --ink: #111827;
-  --muted: #687385;
-  --line: #e5e7eb;
-  --panel: #ffffff;
-  --blue: #0670de;
+  --ink: var(--ds-color-text-default, #111827);
+  --muted: var(--ds-color-text-muted, #687385);
+  --line: var(--ds-color-border-subtle, #e5e7eb);
+  --panel: var(--ds-color-surface-raised, #ffffff);
+  --blue: var(--ds-color-accent, #0670de);
   --green: #19a974;
   --orange: #c77700;
-  --red: #d92d20;
-  --radius: 8px;
+  --red: var(--ds-color-danger, #d92d20);
+  --radius: var(--ds-radius-control, 8px);
 }
 
 * {
@@ -46,7 +46,7 @@ button:disabled {
 }
 
 button:focus-visible {
-  outline: 2px solid var(--blue);
+  outline: 2px solid var(--ds-color-accent, var(--blue));
   outline-offset: 2px;
 }
 
@@ -755,13 +755,36 @@ button:focus-visible {
 }
 
 .auth-page {
+  position: relative;
   display: grid;
   min-height: 100vh;
   align-content: center;
   justify-items: center;
   gap: 16px;
   padding: 16px;
-  background: #fafafa;
+  background: var(--ds-color-surface, #fafafa);
+  overflow: hidden;
+}
+
+.atlas-login__provider-icon svg {
+  inline-size: var(--ds-login-provider-mark-size, 36px);
+  block-size: var(--ds-login-provider-mark-size, 36px);
+}
+
+.atlas-login__site-mark svg {
+  inline-size: 22px;
+  block-size: 22px;
+  color: var(--ds-color-accent, var(--blue));
+  fill: none;
+  stroke-width: 1.7;
+}
+
+.atlas-login__footnote {
+  margin-block-start: var(--ds-login-links-margin-top, 36px);
+  color: var(--ds-color-text-muted, var(--muted));
+  font: var(--ds-font-weight-normal, 400) var(--ds-font-size-caption, 13px) / var(--ds-line-height-ui, 20px)
+    var(--ds-font-family-ui, inherit);
+  text-align: center;
 }
 
 .auth-page-brand {
@@ -821,6 +844,7 @@ button:focus-visible {
 .auth-loading {
   display: flex;
   align-items: center;
+  justify-content: center;
   gap: 8px;
   color: var(--muted);
 }
@@ -2161,6 +2185,40 @@ select:focus {
   text-align: center;
 }
 
+.atlas-command-overlay {
+  padding-block-start: 96px;
+}
+
+.atlas-command-palette {
+  --ds-modal-width: min(640px, calc(100vw - 48px));
+}
+
+.atlas-command-body {
+  padding: 12px;
+}
+
+.atlas-command-list {
+  display: grid;
+}
+
+.atlas-command-palette .ds-command-row {
+  margin-block-end: var(--ds-row-gap, 4px);
+}
+
+.atlas-command-palette .ds-command-row:last-child {
+  margin-block-end: 0;
+}
+
+.atlas-command-empty {
+  display: grid;
+  min-block-size: 120px;
+  place-items: center;
+  color: var(--ds-color-text-muted, var(--muted));
+  font: var(--ds-font-weight-normal, 400) var(--ds-font-size-ui, 14px) / var(--ds-line-height-ui, 20px)
+    var(--ds-font-family-ui, inherit);
+  text-align: center;
+}
+
 .spin {
   animation: spin 0.8s linear infinite;
 }
@@ -2295,7 +2353,7 @@ select:focus {
     width: 100%;
   }
 
-  .command-palette-overlay {
+  .atlas-command-overlay {
     padding: 48px 12px 12px;
   }
 }
