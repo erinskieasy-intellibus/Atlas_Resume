@@ -84,6 +84,22 @@ Top bars, bottom bars, footer link rows, and compact utility bars use the same i
 - Icon stroke: shared `--ds-icon-stroke-width`.
 - Links do not introduce one-off colors unless the product explicitly marks them as a primary action.
 
+## Forms
+
+Fields use `.ds-field`, `.ds-field__label`, and `.ds-field__control`. Controls are `40px` tall, use the `16px` field size, share the control border and static shadow, and keep the same focus treatment across inputs, textareas, and native selects. Search controls compose `.ds-control-shell` with a borderless field control. Upload targets use `.ds-upload`.
+
+## Surfaces
+
+Application surfaces use `.ds-panel`, `.ds-panel__header`, and `.ds-panel__section`. Small information groupings use `.ds-detail-card`; repeated selectable rows use `.ds-list-row`. Product styles may define layout tracks and responsive placement, but they must not replace the system's border, surface, radius, shadow, or type hierarchy.
+
+## Feedback
+
+Loading, success, and error notices use `.ds-notice` with the appropriate tone modifier. Empty states use `.ds-empty-state`. Semantic colors are reserved for status communication and use the shared semantic surface and border tokens.
+
+## Data And Toggles
+
+Structured data uses `.ds-data-table`, `.ds-data-table__header`, and `.ds-data-table__row`; product CSS supplies only the column tracks. Binary settings use `.ds-toggle` and `.ds-toggle__track`. Role, status, candidate, and metadata labels continue to use `.ds-pill`.
+
 ## Context Menus
 
 Local action menus use the same language at a smaller scale: 32px trigger, rounded hover state, 14px normal-weight items, thin outline, 8px radius, soft shadow, and smooth fade/slide. They borrow modal surface rules without using a full modal overlay.

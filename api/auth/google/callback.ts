@@ -1,5 +1,6 @@
 import {
   clearOAuthStateCookie,
+  createLoginHintCookie,
   createSessionCookie,
   exchangeGoogleCode,
   getRequestOrigin,
@@ -57,6 +58,7 @@ export async function GET(request: Request) {
     });
     headers.append("Set-Cookie", clearOAuthStateCookie(request));
     headers.append("Set-Cookie", createSessionCookie(request, user.id));
+    headers.append("Set-Cookie", createLoginHintCookie(request, user.id));
 
     return new Response(null, {
       status: 302,

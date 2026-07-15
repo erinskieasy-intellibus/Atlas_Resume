@@ -4,7 +4,6 @@ import {
   BriefcaseBusiness,
   Check,
   CheckCircle2,
-  ChevronDown,
   ChevronLeft,
   ChevronRight,
   ChevronsUpDown,
@@ -32,6 +31,7 @@ import {
   Trash2,
   UploadCloud,
   UserRound,
+  UserRoundPlus,
   UsersRound,
   X
 } from "lucide-react";
@@ -67,14 +67,19 @@ import {
   type BigParserTestInput,
   type BigParserTestResponse,
   type BigParserTestRow,
+  type LoginAccountHint,
   claimBigParserBlankColumn,
+  clearLoginHint,
+  exchangeGoogleCredential,
   extractResume,
   fetchBigParserTest,
   fetchCaptchaConfig,
   fetchFieldConfig,
   fetchCurrentUser,
+  fetchGoogleCredentialConfig,
   fetchIntakeContext,
   fetchJobPostings,
+  fetchLoginHint,
   fetchResumeUrl,
   insertBigParserTestRow,
   logoutCurrentUser,
@@ -90,6 +95,7 @@ type AppTab = "intake" | "review" | "search" | "admin";
 type AdminView = "setup" | "bigparser";
 type AsyncStatus = "idle" | "working" | "done" | "error";
 type AuthStatus = "loading" | "anonymous" | "authenticated";
+type LoginIntent = "continue" | "another" | "create";
 type ActivityStatus = Exclude<AsyncStatus, "idle">;
 type PipelineStageStatus = "pending" | "active" | "done" | "error";
 
@@ -134,13 +140,40 @@ interface TurnstileApi {
   remove: (widgetId: string) => void;
 }
 
+interface GoogleIdentityCredentialResponse {
+  credential?: string;
+}
+
+interface GoogleIdentityInitializeOptions {
+  client_id: string;
+  callback: (response: GoogleIdentityCredentialResponse) => void;
+  nonce: string;
+  use_fedcm_for_prompt: boolean;
+  context: "signin";
+  auto_select: boolean;
+}
+
+interface GoogleIdentityApi {
+  initialize: (options: GoogleIdentityInitializeOptions) => void;
+  prompt: () => void;
+  cancel: () => void;
+}
+
+interface GoogleIdentityServices {
+  accounts: {
+    id: GoogleIdentityApi;
+  };
+}
+
 declare global {
   interface Window {
     turnstile?: TurnstileApi;
+    google?: GoogleIdentityServices;
   }
 }
 
 let turnstileScriptPromise: Promise<TurnstileApi> | null = null;
+let googleIdentityScriptPromise: Promise<GoogleIdentityServices> | null = null;
 
 const loadTurnstile = (): Promise<TurnstileApi> => {
   if (window.turnstile) return Promise.resolve(window.turnstile);
@@ -170,6 +203,41 @@ const loadTurnstile = (): Promise<TurnstileApi> => {
 
   return turnstileScriptPromise;
 };
+
+const loadGoogleIdentityServices = (): Promise<GoogleIdentityServices> => {
+  if (window.google) return Promise.resolve(window.google);
+  if (googleIdentityScriptPromise) return googleIdentityScriptPromise;
+
+  googleIdentityScriptPromise = new Promise((resolve, reject) => {
+    const existing = document.getElementById("atlas-google-identity-script") as HTMLScriptElement | null;
+    const script = existing ?? document.createElement("script");
+
+    script.id = "atlas-google-identity-script";
+    script.src = "https://accounts.google.com/gsi/client";
+    script.async = true;
+    script.defer = true;
+    script.onload = () => {
+      if (window.google) {
+        resolve(window.google);
+      } else {
+        reject(new Error("Google Identity Services loaded without exposing its browser API."));
+      }
+    };
+    script.onerror = () => reject(new Error("Google Identity Services failed to load."));
+
+    if (!existing) {
+      document.head.append(script);
+    }
+  });
+
+  return googleIdentityScriptPromise;
+};
+
+const toLoginAccountHint = (user: AuthUser): LoginAccountHint => ({
+  email: user.email,
+  fullName: user.fullName,
+  avatarUrl: user.avatarUrl
+});
 
 const currencyFormatter = new Intl.NumberFormat("en-US", {
   maximumFractionDigits: 0
@@ -282,9 +350,15 @@ const TextField = ({
   placeholder?: string;
   type?: string;
 }) => (
-  <label className="field">
-    <span>{label}</span>
-    <input value={value} onChange={(event) => onChange(event.target.value)} placeholder={placeholder} type={type} />
+  <label className="field ds-field">
+    <span className="ds-field__label">{label}</span>
+    <input
+      className="ds-field__control"
+      value={value}
+      onChange={(event) => onChange(event.target.value)}
+      placeholder={placeholder}
+      type={type}
+    />
   </label>
 );
 
@@ -299,9 +373,15 @@ const TextAreaField = ({
   onChange: (value: string) => void;
   placeholder?: string;
 }) => (
-  <label className="field field-full">
-    <span>{label}</span>
-    <textarea value={value} onChange={(event) => onChange(event.target.value)} placeholder={placeholder} rows={5} />
+  <label className="field field-full ds-field ds-field--full">
+    <span className="ds-field__label">{label}</span>
+    <textarea
+      className="ds-field__control"
+      value={value}
+      onChange={(event) => onChange(event.target.value)}
+      placeholder={placeholder}
+      rows={5}
+    />
   </label>
 );
 
@@ -316,9 +396,10 @@ const ListField = ({
   onChange: (value: string[]) => void;
   placeholder?: string;
 }) => (
-  <label className="field">
-    <span>{label}</span>
+  <label className="field ds-field">
+    <span className="ds-field__label">{label}</span>
     <input
+      className="ds-field__control"
       value={joinListInput(value)}
       onChange={(event) => onChange(splitListInput(event.target.value))}
       placeholder={placeholder}
@@ -327,7 +408,7 @@ const ListField = ({
 );
 
 const EmptyState = ({ title, body }: { title: string; body: string }) => (
-  <div className="empty-state">
+  <div className="empty-state ds-empty-state">
     <FileText size={20} />
     <strong>{title}</strong>
     <span>{body}</span>
@@ -344,7 +425,12 @@ const ActivityNotice = ({ event }: { event: ActivityEvent | null }) => {
   if (!event) return null;
 
   return (
-    <div className={`activity-notice activity-${event.status}`} role={event.status === "error" ? "alert" : "status"}>
+    <div
+      className={`activity-notice ds-notice activity-${event.status} ds-notice--${
+        event.status === "done" ? "success" : event.status === "error" ? "danger" : "working"
+      }`}
+      role={event.status === "error" ? "alert" : "status"}
+    >
       <ActivityIcon status={event.status} />
       <div>
         <strong>{event.action}</strong>
@@ -356,7 +442,7 @@ const ActivityNotice = ({ event }: { event: ActivityEvent | null }) => {
 };
 
 const InlineLoader = ({ label, detail }: { label: string; detail: string }) => (
-  <div className="inline-loader" role="status">
+  <div className="inline-loader ds-notice ds-notice--working" role="status">
     <Loader2 className="spin" size={16} />
     <div>
       <strong>{label}</strong>
@@ -456,7 +542,7 @@ const ApplicantVerification = ({
 
   if (status === "error" || !siteKey) {
     return (
-      <div className="captcha-box captcha-error" role="alert">
+      <div className="captcha-box captcha-error ds-notice ds-notice--danger" role="alert">
         <ShieldCheck size={16} />
         <span>Applicant verification is unavailable. Check the Turnstile environment variables.</span>
       </div>
@@ -464,7 +550,7 @@ const ApplicantVerification = ({
   }
 
   return (
-    <div className="captcha-box">
+    <div className="captcha-box ds-detail-card">
       <div>
         <strong>Applicant verification</strong>
         <span>Complete this check before processing the resume.</span>
@@ -511,7 +597,7 @@ const LoginBrandRow = () => (
       <span></span>
     </div>
     <div className="ds-login__provider-icon atlas-login__provider-icon atlas-login__site-mark">
-      <Layers3 size={22} />
+      <Layers3 className="ds-site-icon ds-site-icon--auth" aria-hidden="true" />
     </div>
   </div>
 );
@@ -520,45 +606,114 @@ const AuthPage = ({
   title,
   body,
   authStatus,
-  onSignIn,
+  accountHint,
+  googleSignInStatus,
+  onContinue,
+  onAnotherAccount,
+  onCreateAccount,
+  onClearAccount,
   onBack
 }: {
   title: string;
   body: string;
   authStatus: AuthStatus;
-  onSignIn: () => void;
+  accountHint: LoginAccountHint | null;
+  googleSignInStatus: AsyncStatus;
+  onContinue: () => void;
+  onAnotherAccount: () => void;
+  onCreateAccount: () => void;
+  onClearAccount: () => void;
   onBack?: () => void;
-}) => (
-  <main className="auth-page ds-login-page">
-    <section className="ds-login atlas-login" aria-labelledby="auth-title">
-      <LoginBrandRow />
-      <h1 className="ds-login__title" id="auth-title">
-        {title}
-      </h1>
-      <p className="ds-login__copy">{body}</p>
-      <div className="ds-login__actions">
-        <button className="ds-pill-button" type="button" onClick={onSignIn} disabled={authStatus === "loading"}>
-          <span className="ds-pill-button__icon" aria-hidden="true">
-            {authStatus === "loading" ? <Loader2 className="spin" size={18} /> : <GoogleLogo />}
-          </span>
-          <span>{authStatus === "loading" ? "Checking session" : "Continue with Google"}</span>
-        </button>
-        {onBack && (
-          <button className="ds-pill-button" type="button" onClick={onBack}>
-            <span className="ds-pill-button__icon" aria-hidden="true">
-              <ChevronLeft size={18} />
-            </span>
-            <span>Back to application</span>
-          </button>
+}) => {
+  const isSigningIn = authStatus === "loading" || googleSignInStatus === "working";
+
+  return (
+    <main className="auth-page ds-login-page">
+      <section className="ds-login atlas-login" aria-labelledby="auth-title">
+        <LoginBrandRow />
+        <h1 className="ds-login__title" id="auth-title">
+          {title}
+        </h1>
+        <p className="ds-login__copy">{body}</p>
+
+        {accountHint && (
+          <>
+            <div className="ds-login__account-wrap">
+              <button
+                className="ds-login__account"
+                type="button"
+                onClick={onContinue}
+                disabled={isSigningIn}
+              >
+                {accountHint.avatarUrl ? (
+                  <img className="ds-login__avatar" src={accountHint.avatarUrl} alt="" />
+                ) : (
+                  <span className="ds-login__avatar" aria-hidden="true">
+                    {accountHint.email.slice(0, 1).toUpperCase()}
+                  </span>
+                )}
+                <span className="ds-login__account-copy">
+                  <strong>{accountHint.fullName || accountHint.email}</strong>
+                  <small>{accountHint.email}</small>
+                </span>
+              </button>
+              <button
+                className="ds-login__clear"
+                type="button"
+                aria-label={`Forget ${accountHint.email}`}
+                title="Forget this account"
+                onClick={onClearAccount}
+                disabled={isSigningIn}
+              >
+                <X aria-hidden="true" />
+              </button>
+            </div>
+
+            <div className="ds-login__divider" aria-hidden="true">
+              <span></span>
+              <strong>OR</strong>
+              <span></span>
+            </div>
+          </>
         )}
-      </div>
-      {onBack && (
-        <div className="atlas-login__footnote">Job-linked intake remains available after returning.</div>
-      )}
-      {!onBack && <div className="atlas-login__footnote">Secured with Google OAuth. No passwords are stored.</div>}
-    </section>
-  </main>
-);
+
+        <div className="ds-login__actions">
+          <button
+            className="ds-pill-button"
+            type="button"
+            onClick={accountHint ? onAnotherAccount : onContinue}
+            disabled={isSigningIn}
+          >
+            <span className="ds-pill-button__icon" aria-hidden="true">
+              {isSigningIn ? <Loader2 className="spin" size={18} /> : accountHint ? <LogIn size={18} /> : <GoogleLogo />}
+            </span>
+            <span>
+              {isSigningIn
+                ? "Signing in"
+                : accountHint
+                  ? "Log in to another account"
+                  : "Continue with Google"}
+            </span>
+          </button>
+          <button className="ds-pill-button" type="button" onClick={onCreateAccount} disabled={isSigningIn}>
+            <span className="ds-pill-button__icon" aria-hidden="true">
+              <UserRoundPlus size={18} />
+            </span>
+            <span>Create account</span>
+          </button>
+          {onBack && (
+            <button className="ds-pill-button" type="button" onClick={onBack} disabled={isSigningIn}>
+              <span className="ds-pill-button__icon" aria-hidden="true">
+                <ChevronLeft size={18} />
+              </span>
+              <span>Back to application</span>
+            </button>
+          )}
+        </div>
+      </section>
+    </main>
+  );
+};
 
 const AuthLoadingPage = () => (
   <main className="auth-page ds-login-page">
@@ -577,14 +732,14 @@ const AuthLoadingPage = () => (
 
 const AdminGate = ({ onBack }: { onBack: () => void }) => (
   <section className="auth-layout">
-    <div className="panel auth-panel">
+    <div className="panel auth-panel ds-panel">
       <div className="auth-mark muted">
         <ShieldCheck size={22} />
       </div>
-      <span className="eyebrow">Admin only</span>
+      <span className="eyebrow ds-eyebrow">Admin only</span>
       <h2>Admin access required</h2>
       <p>Your account is signed in, but the admin flag is off for this user.</p>
-      <button className="secondary-action" type="button" onClick={onBack}>
+      <button className="secondary-action ds-button" type="button" onClick={onBack}>
         <ChevronLeft size={16} />
         <span>Back to intake</span>
       </button>
@@ -600,10 +755,10 @@ const PipelineStatusIcon = ({ status }: { status: PipelineStageStatus }) => {
 };
 
 const PipelineStages = ({ stages }: { stages: PipelineStage[] }) => (
-  <ol className="pipeline-list" aria-label="Resume processing pipeline">
+  <ol className="pipeline-list ds-icon-list" aria-label="Resume processing pipeline">
     {stages.map((stage) => (
       <li
-        className={`pipeline-stage stage-${stage.status}`}
+        className={`pipeline-stage ds-list-row stage-${stage.status}`}
         key={stage.title}
         aria-current={stage.status === "active" ? "step" : undefined}
       >
@@ -648,24 +803,29 @@ const CandidateDetailPanel = ({
           <strong>{candidate.full_name}</strong>
           <span>{candidate.headline || candidate.current_title || extracted?.headline || "Candidate profile"}</span>
         </div>
-        <button className="icon-action" type="button" aria-label="Close candidate profile" onClick={onClose}>
+        <button
+          className="icon-action ds-button ds-button--icon"
+          type="button"
+          aria-label="Close candidate profile"
+          onClick={onClose}
+        >
           <X size={16} />
         </button>
       </div>
 
       <div className="candidate-detail-actions">
-        <button type="button" onClick={onOpenResume} disabled={resumeBusy || !candidate.resume_path}>
+        <button className="ds-button" type="button" onClick={onOpenResume} disabled={resumeBusy || !candidate.resume_path}>
           {resumeBusy ? <Loader2 className="spin" size={16} /> : <ExternalLink size={16} />}
           <span>Open resume</span>
         </button>
-        <button type="button" onClick={onDownloadResume} disabled={resumeBusy || !candidate.resume_path}>
+        <button className="ds-button" type="button" onClick={onDownloadResume} disabled={resumeBusy || !candidate.resume_path}>
           <Download size={16} />
           <span>Download</span>
         </button>
       </div>
 
-      <div className="detail-section">
-        <span className="eyebrow">Profile</span>
+      <div className="detail-section ds-detail-card">
+        <span className="eyebrow ds-eyebrow">Profile</span>
         <p>{extracted?.summary || candidate.headline || "No profile summary stored yet."}</p>
       </div>
 
@@ -689,17 +849,17 @@ const CandidateDetailPanel = ({
       </div>
 
       <div className="chip-row detail-chips">
-        {candidate.job_title && <span>{candidate.job_title}</span>}
-        {candidate.seniority && <span>{candidate.seniority}</span>}
-        {candidate.location && <span>{candidate.location}</span>}
+        {candidate.job_title && <span className="ds-pill">{candidate.job_title}</span>}
+        {candidate.seniority && <span className="ds-pill">{candidate.seniority}</span>}
+        {candidate.location && <span className="ds-pill">{candidate.location}</span>}
         {industries.slice(0, 4).map((industry) => (
-          <span key={industry}>{industry}</span>
+          <span className="ds-pill" key={industry}>{industry}</span>
         ))}
       </div>
 
       {scope && (
-        <div className="detail-section">
-          <span className="eyebrow">Management</span>
+        <div className="detail-section ds-detail-card">
+          <span className="eyebrow ds-eyebrow">Management</span>
           <p>
             {[scope.peopleManaged, scope.budget, scope.functions?.join(", "), scope.regions?.join(", ")]
               .filter(Boolean)
@@ -708,18 +868,18 @@ const CandidateDetailPanel = ({
         </div>
       )}
 
-      <div className="detail-section">
-        <span className="eyebrow">Skills</span>
+      <div className="detail-section ds-detail-card">
+        <span className="eyebrow ds-eyebrow">Skills</span>
         <div className="mini-list">
           {skills.slice(0, 6).map((skill) => (
-            <span key={`${skill.name}-${skill.category}`}>{skill.name}</span>
+            <span className="ds-pill" key={`${skill.name}-${skill.category}`}>{skill.name}</span>
           ))}
-          {skills.length === 0 && <span>No skills stored.</span>}
+          {skills.length === 0 && <span className="ds-pill">No skills stored.</span>}
         </div>
       </div>
 
-      <div className="detail-section">
-        <span className="eyebrow">Experience</span>
+      <div className="detail-section ds-detail-card">
+        <span className="eyebrow ds-eyebrow">Experience</span>
         <div className="timeline-list">
           {experience.slice(0, 4).map((role, index) => (
             <div key={`${role.company}-${role.title}-${index}`}>
@@ -731,8 +891,8 @@ const CandidateDetailPanel = ({
         </div>
       </div>
 
-      <div className="detail-section">
-        <span className="eyebrow">Education</span>
+      <div className="detail-section ds-detail-card">
+        <span className="eyebrow ds-eyebrow">Education</span>
         <div className="timeline-list">
           {education.slice(0, 3).map((item, index) => (
             <div key={`${item.institution}-${item.degree}-${index}`}>
@@ -764,7 +924,9 @@ function App() {
   const [selectedCandidate, setSelectedCandidate] = useState<StoredCandidate | null>(null);
   const [searchQuery, setSearchQuery] = useState("Find senior management candidates");
   const [searchResults, setSearchResults] = useState<StoredCandidate[]>([]);
-  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(
+    () => typeof window !== "undefined" && window.matchMedia("(max-width: 900px)").matches
+  );
   const [isDragActive, setIsDragActive] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [paletteQuery, setPaletteQuery] = useState("");
@@ -776,6 +938,8 @@ function App() {
   const [activityLog, setActivityLog] = useState<ActivityEvent[]>([]);
   const [authStatus, setAuthStatus] = useState<AuthStatus>("loading");
   const [currentUser, setCurrentUser] = useState<AuthUser | null>(null);
+  const [loginHint, setLoginHint] = useState<LoginAccountHint | null>(null);
+  const [googleSignInStatus, setGoogleSignInStatus] = useState<AsyncStatus>("idle");
   const [captchaSiteKey, setCaptchaSiteKey] = useState("");
   const [captchaStatus, setCaptchaStatus] = useState<AsyncStatus>("idle");
   const [captchaToken, setCaptchaToken] = useState("");
@@ -813,6 +977,9 @@ function App() {
   const activeFieldCount = useMemo(() => fieldConfig.filter((field) => field.enabled).length, [fieldConfig]);
   const isAuthenticated = Boolean(currentUser);
   const isAdmin = Boolean(currentUser?.isAdmin);
+  const isAnonymousGateVisible =
+    !isAuthenticated &&
+    (activeTab === "search" || activeTab === "admin" || (activeTab === "intake" && !activeIntakeJob));
   const requiresCaptcha = !isAuthenticated;
   const openJobs = useMemo(() => jobs.filter((job) => job.status === "open"), [jobs]);
   const selectedSearchJob = jobs.find((job) => job.id === searchJobPostingId) ?? null;
@@ -1186,14 +1353,30 @@ function App() {
 
     const loadSession = async () => {
       setAuthStatus("loading");
+      let user: AuthUser | null = null;
 
       try {
         const result = await fetchCurrentUser();
-        if (!cancelled) {
-          setCurrentUser(result.user);
-          setAuthStatus(result.user ? "authenticated" : "anonymous");
-        }
+        user = result.user;
       } catch {
+        user = null;
+      }
+
+      if (cancelled) return;
+
+      if (user) {
+        setCurrentUser(user);
+        setLoginHint(toLoginAccountHint(user));
+        setAuthStatus("authenticated");
+        return;
+      }
+
+      try {
+        const result = await fetchLoginHint();
+        if (!cancelled) setLoginHint(result.account);
+      } catch {
+        if (!cancelled) setLoginHint(null);
+      } finally {
         if (!cancelled) {
           setCurrentUser(null);
           setAuthStatus("anonymous");
@@ -1311,8 +1494,20 @@ function App() {
     command.run();
   };
 
-  const handleSignIn = () => {
-    window.location.href = "/api/auth/google/start";
+  const handleSignIn = (intent: LoginIntent = "another") => {
+    const params = new URLSearchParams({ intent });
+    window.location.href = `/api/auth/google/start?${params.toString()}`;
+  };
+
+  const handleClearLoginHint = async () => {
+    try {
+      await clearLoginHint();
+      setLoginHint(null);
+      setGoogleSignInStatus("idle");
+    } catch (error) {
+      const { message, ...meta } = getErrorActivity(error, "Saved account could not be cleared.");
+      recordActivity("Google sign-in", "error", message, meta);
+    }
   };
 
   const handleLogout = async () => {
@@ -1320,6 +1515,7 @@ function App() {
 
     try {
       await logoutCurrentUser();
+      if (currentUser) setLoginHint(toLoginAccountHint(currentUser));
       setCurrentUser(null);
       setAuthStatus("anonymous");
       setActiveTab("intake");
@@ -1333,6 +1529,58 @@ function App() {
       recordActivity("Google sign-in", "error", message, meta);
     }
   };
+
+  useEffect(() => {
+    if (authStatus !== "anonymous" || currentUser || loginHint || !isAnonymousGateVisible) return;
+
+    let cancelled = false;
+
+    const startBrowserPrompt = async () => {
+      try {
+        const config = await fetchGoogleCredentialConfig();
+        const google = await loadGoogleIdentityServices();
+        if (cancelled) return;
+
+        google.accounts.id.initialize({
+          client_id: config.clientId,
+          nonce: config.nonce,
+          use_fedcm_for_prompt: true,
+          context: "signin",
+          auto_select: false,
+          callback: (response) => {
+            if (!response.credential || cancelled) return;
+
+            setGoogleSignInStatus("working");
+            void exchangeGoogleCredential(response.credential)
+              .then((result) => {
+                if (cancelled) return;
+                setCurrentUser(result.user);
+                setLoginHint(toLoginAccountHint(result.user));
+                setGoogleSignInStatus("done");
+                setAuthStatus("authenticated");
+                recordActivity("Google sign-in", "done", `Signed in as ${result.user.email}.`);
+              })
+              .catch((error) => {
+                if (cancelled) return;
+                setGoogleSignInStatus("error");
+                const { message, ...meta } = getErrorActivity(error, "Google sign-in failed.");
+                recordActivity("Google sign-in", "error", message, meta);
+              });
+          }
+        });
+        google.accounts.id.prompt();
+      } catch {
+        if (!cancelled) setGoogleSignInStatus("error");
+      }
+    };
+
+    void startBrowserPrompt();
+
+    return () => {
+      cancelled = true;
+      window.google?.accounts.id.cancel();
+    };
+  }, [authStatus, currentUser, isAnonymousGateVisible, loginHint]);
 
   const handleExtract = async () => {
     if (!activeIntakeJob) {
@@ -1678,7 +1926,12 @@ function App() {
         title={anonymousGate.title}
         body={anonymousGate.body}
         authStatus={authStatus}
-        onSignIn={handleSignIn}
+        accountHint={loginHint}
+        googleSignInStatus={googleSignInStatus}
+        onContinue={() => handleSignIn(loginHint ? "continue" : "another")}
+        onAnotherAccount={() => handleSignIn("another")}
+        onCreateAccount={() => handleSignIn("create")}
+        onClearAccount={() => void handleClearLoginHint()}
         onBack={activeIntakeJob ? () => setActiveTab("intake") : undefined}
       />
     );
@@ -1695,13 +1948,14 @@ function App() {
             aria-label="Primary navigation"
           >
             <header className="ds-side-header atlas-side-header">
-              <div className="ds-side-brand-mark atlas-side-brand-mark" aria-hidden="true">
-                <Layers3 size={17} />
-              </div>
+              <Layers3
+                className="ds-side-brand-mark ds-site-icon ds-site-icon--topbar atlas-side-brand-mark"
+                aria-hidden="true"
+              />
               <div className="ds-side-brand-name">Atlas Resumes</div>
-              <span className="plan-pill atlas-side-role">{isAdmin ? "Admin" : isAuthenticated ? "User" : "Public"}</span>
+              <span className="plan-pill atlas-side-role ds-pill">{isAdmin ? "Admin" : isAuthenticated ? "User" : "Public"}</span>
               <button
-                className="collapse-button"
+                className="collapse-button ds-context-trigger"
                 type="button"
                 aria-label="Collapse sidebar"
                 onClick={() => setSidebarCollapsed(true)}
@@ -1712,7 +1966,7 @@ function App() {
             </header>
 
             <nav className="ds-side-nav atlas-side-nav" aria-label="Primary">
-              <button className="sidebar-search atlas-side-search" type="button" onClick={() => setPaletteOpen(true)}>
+              <button className="sidebar-search atlas-side-search ds-top-action" type="button" onClick={() => setPaletteOpen(true)}>
                 <Search size={16} />
                 <span>Quick search...</span>
                 <kbd>Ctrl K</kbd>
@@ -1832,52 +2086,36 @@ function App() {
                 </div>
                 <small>{currentResumeName || "No resume selected"}</small>
               </div>
-            </footer>
-          </aside>
-        )}
-
-        <section className="content">
-          <header className="dashboard-header">
-            <div className="header-left">
-              {sidebarCollapsed && (
-                <button
-                  className="expand-button"
-                  type="button"
-                  aria-label="Expand sidebar"
-                  onClick={() => setSidebarCollapsed(false)}
-                  title="Expand sidebar"
-                >
-                  <ChevronRight size={16} />
-                </button>
-              )}
-              <button className="scope-switch" type="button" onClick={() => setActiveTab("search")}>
-                <span>{scopeLabel}</span>
-                <ChevronsUpDown size={16} />
-              </button>
-            </div>
-            <strong>{tabLabels[activeTab]}</strong>
-            <div className="header-actions">
               {currentUser ? (
-                <div className="account-menu-wrap">
+                <div className="account-menu-wrap sidebar-account-wrap">
                   <button
-                    className="account-button"
+                    className="ds-side-account"
                     type="button"
                     aria-haspopup="menu"
                     aria-expanded={accountMenuOpen}
+                    aria-controls="atlas-account-menu"
                     onClick={() => setAccountMenuOpen((open) => !open)}
                   >
                     {currentUser.avatarUrl ? (
-                      <img src={currentUser.avatarUrl} alt="" />
+                      <img className="ds-side-account__avatar" src={currentUser.avatarUrl} alt="" />
                     ) : (
-                      <span className="account-avatar">{currentUser.email.slice(0, 1).toUpperCase()}</span>
+                      <span className="ds-side-account__avatar">{currentUser.email.slice(0, 1).toUpperCase()}</span>
                     )}
-                    <strong>{currentUser.fullName || currentUser.email}</strong>
-                    <ChevronDown size={16} />
+                    <span className="ds-side-account__identity">
+                      <strong className="ds-side-account__name">{currentUser.fullName || currentUser.email}</strong>
+                      <span className="ds-side-account__email">{currentUser.email}</span>
+                    </span>
+                    <span className="ds-side-account__role ds-pill">{currentUser.isAdmin ? "Admin" : "User"}</span>
                   </button>
                   {accountMenuOpen && (
                     <>
                       <div className="menu-backdrop" onClick={() => setAccountMenuOpen(false)} />
-                      <div className="account-menu" role="menu" aria-label="Account">
+                      <div
+                        className="account-menu ds-context-menu is-open"
+                        id="atlas-account-menu"
+                        role="menu"
+                        aria-label="Account"
+                      >
                         <div className="account-menu-head">
                           {currentUser.avatarUrl ? (
                             <img src={currentUser.avatarUrl} alt="" />
@@ -1888,9 +2126,10 @@ function App() {
                             <strong>{currentUser.fullName || currentUser.email}</strong>
                             <span>{currentUser.email}</span>
                           </div>
-                          <em className="role-badge">{currentUser.isAdmin ? "Admin" : "User"}</em>
+                          <em className="role-badge ds-pill">{currentUser.isAdmin ? "Admin" : "User"}</em>
                         </div>
                         <button
+                          className="ds-context-menu__item"
                           role="menuitem"
                           type="button"
                           onClick={() => {
@@ -1906,22 +2145,52 @@ function App() {
                   )}
                 </div>
               ) : (
-                <button className="login-button" type="button" onClick={handleSignIn}>
+                <button
+                  className="login-button ds-button"
+                  type="button"
+                  onClick={() => handleSignIn(loginHint ? "continue" : "another")}
+                >
                   {authStatus === "loading" ? <Loader2 className="spin" size={16} /> : <LogIn size={16} />}
                   <span>{authStatus === "loading" ? "Checking" : "Sign in"}</span>
                 </button>
               )}
-              <div className={`status-pill status-${statusMessage ? "visible" : "idle"}`}>
+            </footer>
+          </aside>
+        )}
+
+        <section className="content">
+          <header className="dashboard-header ds-bar">
+            <div className="header-left">
+              {sidebarCollapsed && (
+                <button
+                  className="expand-button ds-context-trigger"
+                  type="button"
+                  aria-label="Expand sidebar"
+                  onClick={() => setSidebarCollapsed(false)}
+                  title="Expand sidebar"
+                >
+                  <ChevronRight size={16} />
+                </button>
+              )}
+              <button className="scope-switch ds-top-action" type="button" onClick={() => setActiveTab("search")}>
+                <span>{scopeLabel}</span>
+                <ChevronsUpDown size={16} />
+              </button>
+            </div>
+            <strong>{tabLabels[activeTab]}</strong>
+            <div className="header-actions ds-bar__group">
+              <div className={`status-pill ds-pill status-${statusMessage ? "visible" : "idle"}`}>
                 {isWorking ? <Loader2 className="spin" size={16} /> : <Sparkles size={16} />}
                 <span>{statusMessage || "Ready"}</span>
               </div>
             </div>
           </header>
 
-          <section className="command-bar" aria-label="Workspace actions">
-            <label className="global-search">
+          <section className="command-bar ds-bar" aria-label="Workspace actions">
+            <label className="global-search ds-control-shell">
               <Search size={16} />
               <input
+                className="ds-field__control"
                 value={searchQuery}
                 onChange={(event) => setSearchQuery(event.target.value)}
                 onFocus={() => setActiveTab("search")}
@@ -1934,16 +2203,16 @@ function App() {
                 placeholder={isAuthenticated ? "Search candidates, roles, skills..." : "Sign in to search saved candidates..."}
               />
             </label>
-            <button className="toolbar-button" type="button" aria-label="Filter">
+            <button className="toolbar-button ds-context-trigger" type="button" aria-label="Filter">
               <ListFilter size={16} />
             </button>
-            <button className="toolbar-button" type="button" aria-label="Grid view">
+            <button className="toolbar-button ds-context-trigger" type="button" aria-label="Grid view">
               <Grid2X2 size={16} />
             </button>
-            <button className="toolbar-button active" type="button" aria-label="List view">
+            <button className="toolbar-button active ds-context-trigger" type="button" aria-label="List view">
               <List size={16} />
             </button>
-            <button className="new-button" type="button" onClick={() => setActiveTab("intake")}>
+            <button className="new-button ds-button ds-button--primary" type="button" onClick={() => setActiveTab("intake")}>
               <span>Add Resume</span>
               <ChevronRight size={16} />
             </button>
@@ -1953,10 +2222,10 @@ function App() {
 
           {activeTab === "intake" && !activeIntakeJob && isAuthenticated && (
             <section className="panel-grid">
-              <div className="panel main-panel">
-                <div className="panel-heading">
+              <div className="panel main-panel ds-panel">
+                <div className="panel-heading ds-panel__header">
                   <div>
-                    <span className="eyebrow">Step 1</span>
+                    <span className="eyebrow ds-eyebrow">Step 1</span>
                     <h2>Choose job posting</h2>
                   </div>
                   <BriefcaseBusiness size={20} />
@@ -1972,7 +2241,7 @@ function App() {
                   )}
                   {openJobs.map((job) => (
                     <button
-                      className="job-picker-row"
+                      className="job-picker-row ds-list-row"
                       key={job.id}
                       type="button"
                       onClick={() => {
@@ -1990,10 +2259,10 @@ function App() {
                 </div>
               </div>
 
-              <div className="panel">
-                <div className="panel-heading">
+              <div className="panel ds-panel">
+                <div className="panel-heading ds-panel__header">
                   <div>
-                    <span className="eyebrow">Pipeline</span>
+                    <span className="eyebrow ds-eyebrow">Pipeline</span>
                     <h2>Resume processing stages</h2>
                   </div>
                 </div>
@@ -2004,10 +2273,10 @@ function App() {
 
           {activeTab === "intake" && activeIntakeJob && (
             <section className="panel-grid">
-              <div className="panel main-panel">
-                <div className="panel-heading">
+              <div className="panel main-panel ds-panel">
+                <div className="panel-heading ds-panel__header">
                   <div>
-                    <span className="eyebrow">Step 1</span>
+                    <span className="eyebrow ds-eyebrow">Step 1</span>
                     <h2>Upload resume</h2>
                   </div>
                   <FileText size={20} />
@@ -2018,10 +2287,10 @@ function App() {
                 )}
 
                 {activeIntakeJob && (
-                  <div className="job-context-banner">
+                  <div className="job-context-banner ds-detail-card">
                     <BriefcaseBusiness size={16} />
                     <div>
-                      <span className="eyebrow">Applying for</span>
+                      <span className="eyebrow ds-eyebrow">Applying for</span>
                       <strong>{activeIntakeJob.title}</strong>
                       <p>{activeIntakeJob.shortDescription || "No short description is stored for this job yet."}</p>
                       {activeIntakeJob.externalPostUrl && (
@@ -2032,7 +2301,7 @@ function App() {
                       )}
                       {isAuthenticated && !new URLSearchParams(window.location.search).get("jobId") && (
                         <button
-                          className="inline-link-button"
+                          className="inline-link-button ds-button"
                           type="button"
                           onClick={() => {
                             setActiveIntakeJob(null);
@@ -2052,7 +2321,7 @@ function App() {
                 )}
 
                 <div
-                  className={`dropzone ${isDragActive ? "dropzone-active" : ""}`}
+                  className={`dropzone ds-upload ${isDragActive ? "dropzone-active is-active" : ""}`}
                   onDragEnter={(event) => {
                     event.preventDefault();
                     setIsDragActive(true);
@@ -2078,7 +2347,7 @@ function App() {
                   <UploadCloud size={20} />
                   <strong>{uploadFile ? uploadFile.name : "Drop resume here"}</strong>
                   <span>{uploadFile ? formatBytes(uploadFile.size) : "PDF, DOCX, TXT, or Markdown under 8 MB"}</span>
-                  <button className="file-picker-button" type="button" onClick={() => fileInputRef.current?.click()}>
+                  <button className="file-picker-button ds-button" type="button" onClick={() => fileInputRef.current?.click()}>
                     Choose file
                   </button>
                 </div>
@@ -2105,7 +2374,7 @@ function App() {
                 />
 
                 <button
-                  className="primary-action"
+                  className="primary-action ds-button ds-button--primary"
                   onClick={handleExtract}
                   disabled={extractStatus === "working" || (requiresCaptcha && !captchaToken)}
                 >
@@ -2115,10 +2384,10 @@ function App() {
                 </button>
               </div>
 
-              <div className="panel">
-                <div className="panel-heading">
+              <div className="panel ds-panel">
+                <div className="panel-heading ds-panel__header">
                   <div>
-                    <span className="eyebrow">Pipeline</span>
+                    <span className="eyebrow ds-eyebrow">Pipeline</span>
                     <h2>Resume processing stages</h2>
                   </div>
                 </div>
@@ -2129,14 +2398,14 @@ function App() {
 
           {activeTab === "review" && (
             <section className="review-layout">
-              <div className="panel review-panel">
-                <div className="panel-heading sticky-panel-heading">
+              <div className="panel review-panel ds-panel">
+                <div className="panel-heading sticky-panel-heading ds-panel__header">
                   <div>
-                    <span className="eyebrow">Step 2</span>
+                    <span className="eyebrow ds-eyebrow">Step 2</span>
                     <h2>Review profile</h2>
                   </div>
                   <button
-                    className="save-action"
+                    className="save-action ds-button ds-button--primary"
                     onClick={handleSave}
                     disabled={saveStatus === "working" || !profile.fullName || (requiresCaptcha && !captchaToken)}
                   >
@@ -2153,10 +2422,10 @@ function App() {
                 )}
 
                 {activeIntakeJob && (
-                  <div className="job-context-banner compact">
+                  <div className="job-context-banner compact ds-detail-card">
                     <BriefcaseBusiness size={16} />
                     <div>
-                      <span className="eyebrow">Linked job</span>
+                      <span className="eyebrow ds-eyebrow">Linked job</span>
                       <strong>{activeIntakeJob.title}</strong>
                     </div>
                   </div>
@@ -2219,9 +2488,10 @@ function App() {
                     />
                   )}
                   {enabled("seniority") && (
-                    <label className="field">
-                      <span>Seniority</span>
+                    <label className="field ds-field">
+                      <span className="ds-field__label">Seniority</span>
                       <select
+                        className="ds-field__control"
                         value={profile.seniority}
                         onChange={(event) =>
                           setProfile(updateProfile(profile, "seniority", event.target.value as CandidateProfile["seniority"]))
@@ -2342,14 +2612,14 @@ function App() {
               {(enabled("skills") || enabled("experience")) && (
                 <div className="side-stack">
                   {enabled("skills") && (
-                    <div className="panel">
-                  <div className="panel-heading">
+                    <div className="panel ds-panel">
+                  <div className="panel-heading ds-panel__header">
                     <div>
-                      <span className="eyebrow">Skills</span>
+                      <span className="eyebrow ds-eyebrow">Skills</span>
                       <h2>Evidence tags</h2>
                     </div>
                     <button
-                      className="icon-action"
+                      className="icon-action ds-button ds-button--icon"
                       aria-label="Add skill"
                       onClick={() =>
                         setProfile({
@@ -2366,23 +2636,26 @@ function App() {
                     {profile.skills.map((skill, index) => (
                       <div className="editable-row" key={`${skill.name}-${index}`}>
                         <input
+                          className="ds-field__control"
                           value={skill.name}
                           onChange={(event) => updateSkill(index, { ...skill, name: event.target.value })}
                           placeholder="Skill"
                         />
                         <input
+                          className="ds-field__control"
                           value={skill.category}
                           onChange={(event) => updateSkill(index, { ...skill, category: event.target.value })}
                           placeholder="Category"
                         />
                         <textarea
+                          className="ds-field__control"
                           value={skill.evidence}
                           onChange={(event) => updateSkill(index, { ...skill, evidence: event.target.value })}
                           placeholder="Evidence"
                           rows={2}
                         />
                         <button
-                          className="icon-action subtle"
+                          className="icon-action subtle ds-button ds-button--icon ds-button--danger"
                           aria-label="Remove skill"
                           onClick={() =>
                             setProfile({
@@ -2400,14 +2673,14 @@ function App() {
                   )}
 
                   {enabled("experience") && (
-                    <div className="panel">
-                  <div className="panel-heading">
+                    <div className="panel ds-panel">
+                  <div className="panel-heading ds-panel__header">
                     <div>
-                      <span className="eyebrow">Experience</span>
+                      <span className="eyebrow ds-eyebrow">Experience</span>
                       <h2>Roles</h2>
                     </div>
                     <button
-                      className="icon-action"
+                      className="icon-action ds-button ds-button--icon"
                       aria-label="Add role"
                       onClick={() =>
                         setProfile({
@@ -2427,22 +2700,26 @@ function App() {
                     {profile.experience.map((role, index) => (
                       <div className="editable-row" key={`${role.company}-${index}`}>
                         <input
+                          className="ds-field__control"
                           value={role.title}
                           onChange={(event) => updateExperience(index, { ...role, title: event.target.value })}
                           placeholder="Title"
                         />
                         <input
+                          className="ds-field__control"
                           value={role.company}
                           onChange={(event) => updateExperience(index, { ...role, company: event.target.value })}
                           placeholder="Company"
                         />
                         <textarea
+                          className="ds-field__control"
                           value={role.summary}
                           onChange={(event) => updateExperience(index, { ...role, summary: event.target.value })}
                           placeholder="Role summary"
                           rows={3}
                         />
                         <input
+                          className="ds-field__control"
                           value={joinListInput(role.highlights)}
                           onChange={(event) =>
                             updateExperience(index, { ...role, highlights: splitListInput(event.target.value) })
@@ -2461,19 +2738,20 @@ function App() {
 
           {activeTab === "search" && isAuthenticated && (
             <section className="search-layout">
-              <div className="panel search-panel">
-                <div className="panel-heading">
+              <div className="panel search-panel ds-panel">
+                <div className="panel-heading ds-panel__header">
                   <div>
-                    <span className="eyebrow">Step 3</span>
+                    <span className="eyebrow ds-eyebrow">Step 3</span>
                     <h2>Semantic search</h2>
                   </div>
                   <Command size={20} />
                 </div>
 
                 {isAuthenticated && (
-                  <label className="scope-select">
-                    <span>Candidate scope</span>
+                  <label className="scope-select ds-field">
+                    <span className="ds-field__label">Candidate scope</span>
                     <select
+                      className="ds-field__control"
                       value={searchJobPostingId}
                       onChange={(event) => {
                         setSearchJobPostingId(event.target.value);
@@ -2490,9 +2768,10 @@ function App() {
                   </label>
                 )}
 
-                <div className="search-box">
+                <div className="search-box ds-control-shell">
                   <Search size={16} />
                   <input
+                    className="ds-field__control"
                     value={searchQuery}
                     onChange={(event) => setSearchQuery(event.target.value)}
                     onKeyDown={(event) => {
@@ -2502,7 +2781,7 @@ function App() {
                     }}
                     placeholder="Find senior management candidates with operations experience"
                   />
-                  <button onClick={handleSearch} disabled={searchStatus === "working"}>
+                  <button className="ds-button ds-button--primary" onClick={handleSearch} disabled={searchStatus === "working"}>
                     {searchStatus === "working" ? <Loader2 className="spin" size={16} /> : <ChevronRight size={16} />}
                     <span>Search</span>
                   </button>
@@ -2510,7 +2789,7 @@ function App() {
 
                 <div className="result-stack">
                   {savedCandidate && (
-                    <div className="saved-banner">
+                    <div className="saved-banner ds-notice ds-notice--success">
                       <Check size={16} />
                       <span>{savedCandidate.full_name} was saved and is ready for search.</span>
                     </div>
@@ -2529,7 +2808,7 @@ function App() {
 
                   {searchResults.map((candidate) => (
                     <button
-                      className={`candidate-result ${selectedCandidate?.id === candidate.id ? "selected" : ""}`}
+                      className={`candidate-result ds-list-row ${selectedCandidate?.id === candidate.id ? "selected is-active" : ""}`}
                       key={candidate.id}
                       type="button"
                       onClick={() => setSelectedCandidate(candidate)}
@@ -2546,13 +2825,13 @@ function App() {
                           )}
                         </div>
                         <div className="chip-row">
-                          {candidate.seniority && <span>{candidate.seniority}</span>}
+                          {candidate.seniority && <span className="ds-pill">{candidate.seniority}</span>}
                           {candidate.years_experience !== null && candidate.years_experience !== undefined && (
-                            <span>{candidate.years_experience} yrs</span>
+                            <span className="ds-pill">{candidate.years_experience} yrs</span>
                           )}
-                          {candidate.location && <span>{candidate.location}</span>}
-                          {candidate.job_title && <span>{candidate.job_title}</span>}
-                          {candidate.industries?.slice(0, 3).map((industry) => <span key={industry}>{industry}</span>)}
+                          {candidate.location && <span className="ds-pill">{candidate.location}</span>}
+                          {candidate.job_title && <span className="ds-pill">{candidate.job_title}</span>}
+                          {candidate.industries?.slice(0, 3).map((industry) => <span className="ds-pill" key={industry}>{industry}</span>)}
                         </div>
                       </div>
                     </button>
@@ -2560,7 +2839,7 @@ function App() {
                 </div>
               </div>
 
-              <div className="panel insight-panel">
+              <div className="panel insight-panel ds-panel">
                 {selectedCandidate ? (
                   <CandidateDetailPanel
                     candidate={selectedCandidate}
@@ -2606,10 +2885,10 @@ function App() {
 
           {activeTab === "admin" && isAdmin && (
             <section className="admin-layout">
-              <div className="panel admin-panel">
-                <div className="panel-heading">
+              <div className="panel admin-panel ds-panel">
+                <div className="panel-heading ds-panel__header">
                   <div>
-                    <span className="eyebrow">Admin</span>
+                    <span className="eyebrow ds-eyebrow">Admin</span>
                     <h2>{adminView === "bigparser" ? "BigParser Test" : "Recruiting setup"}</h2>
                   </div>
                   {adminView === "bigparser" ? <Database size={20} /> : <Settings size={20} />}
@@ -2617,13 +2896,13 @@ function App() {
 
                 {adminView === "setup" && (
                   <>
-                    <div className="admin-section">
-                      <div className="section-heading">
+                    <div className="admin-section ds-panel__section">
+                      <div className="section-heading ds-section-heading">
                         <div>
-                          <span className="eyebrow">Job postings</span>
+                          <span className="eyebrow ds-eyebrow">Job postings</span>
                           <h3>Application links</h3>
                         </div>
-                        <button className="secondary-action" type="button" onClick={handleNewJob}>
+                        <button className="secondary-action ds-button" type="button" onClick={handleNewJob}>
                           <Plus size={16} />
                           <span>New job</span>
                         </button>
@@ -2649,9 +2928,10 @@ function App() {
                             onChange={(value) => setJobForm((current) => ({ ...current, externalPostUrl: value }))}
                             placeholder="https://www.linkedin.com/posts/..."
                           />
-                          <label className="field">
-                            <span>Status</span>
+                          <label className="field ds-field">
+                            <span className="ds-field__label">Status</span>
                             <select
+                              className="ds-field__control"
                               value={jobForm.status}
                               onChange={(event) =>
                                 setJobForm((current) => ({
@@ -2669,13 +2949,13 @@ function App() {
                           </label>
 
                           <div className="job-form-actions">
-                            <button className="save-action" type="button" onClick={handleJobSave} disabled={jobsStatus === "working"}>
+                            <button className="save-action ds-button ds-button--primary" type="button" onClick={handleJobSave} disabled={jobsStatus === "working"}>
                               {jobsStatus === "working" ? <Loader2 className="spin" size={16} /> : <Check size={16} />}
                               <span>{editingJobId ? "Update job" : "Create job"}</span>
                             </button>
                             {editingJobId && (
                               <button
-                                className="secondary-action"
+                                className="secondary-action ds-button"
                                 type="button"
                                 onClick={() => {
                                   const job = jobs.find((item) => item.id === editingJobId);
@@ -2698,7 +2978,7 @@ function App() {
                           )}
                           {jobs.map((job) => (
                             <button
-                              className={`job-row ${editingJobId === job.id ? "active" : ""}`}
+                              className={`job-row ds-list-row ${editingJobId === job.id ? "active is-active" : ""}`}
                               key={job.id}
                               type="button"
                               onClick={() => hydrateJobForm(job)}
@@ -2707,20 +2987,20 @@ function App() {
                                 <strong>{job.title}</strong>
                                 <span>{job.shortDescription || "No description stored."}</span>
                               </div>
-                              <em>{job.status}</em>
+                              <em className="ds-pill">{job.status}</em>
                             </button>
                           ))}
                         </div>
                       </div>
                     </div>
 
-                    <div className="section-heading extraction-heading">
+                    <div className="section-heading extraction-heading ds-section-heading">
                       <div>
-                        <span className="eyebrow">Extraction fields</span>
+                        <span className="eyebrow ds-eyebrow">Extraction fields</span>
                         <h3>Review profile controls</h3>
                       </div>
                       <button
-                        className="save-action"
+                        className="save-action ds-button ds-button--primary"
                         onClick={handleFieldConfigSave}
                         disabled={configStatus === "working"}
                       >
@@ -2751,8 +3031,8 @@ function App() {
                       />
                     )}
 
-                    <div className="field-config-table">
-                      <div className="field-config-header">
+                    <div className="field-config-table ds-data-table">
+                      <div className="field-config-header ds-data-table__header">
                         <span>Field</span>
                         <span>Group</span>
                         <span>Enabled</span>
@@ -2760,22 +3040,22 @@ function App() {
                       </div>
 
                       {fieldConfig.map((field) => (
-                        <div className="field-config-row" key={field.fieldKey}>
+                        <div className="field-config-row ds-data-table__row" key={field.fieldKey}>
                           <div className="field-config-name">
                             <strong>{field.label}</strong>
                             <span>{field.helperText}</span>
                           </div>
                           <span className="field-config-group">{field.groupName}</span>
-                          <label className="switch-control">
+                          <label className="switch-control ds-toggle">
                             <input
                               type="checkbox"
                               checked={field.enabled}
                               aria-label={`${field.label} enabled`}
                               onChange={() => toggleFieldConfig(field.fieldKey, "enabled")}
                             />
-                            <span />
+                            <span className="ds-toggle__track" />
                           </label>
-                          <label className="switch-control">
+                          <label className="switch-control ds-toggle">
                             <input
                               type="checkbox"
                               checked={field.required}
@@ -2783,7 +3063,7 @@ function App() {
                               aria-label={`${field.label} required`}
                               onChange={() => toggleFieldConfig(field.fieldKey, "required")}
                             />
-                            <span />
+                            <span className="ds-toggle__track" />
                           </label>
                         </div>
                       ))}
@@ -2793,15 +3073,15 @@ function App() {
 
                 {adminView === "bigparser" && (
                   <div className="bigparser-workspace">
-                    <div className="admin-section">
-                      <div className="section-heading">
+                    <div className="admin-section ds-panel__section">
+                      <div className="section-heading ds-section-heading">
                         <div>
-                          <span className="eyebrow">BigParser grid</span>
+                          <span className="eyebrow ds-eyebrow">BigParser grid</span>
                           <h3>Test table</h3>
                         </div>
                         <div className="job-form-actions">
                           <button
-                            className="secondary-action"
+                            className="secondary-action ds-button"
                             type="button"
                             onClick={handleBigParserRefresh}
                             disabled={bigParserStatus === "working"}
@@ -2810,7 +3090,7 @@ function App() {
                             <span>Refresh</span>
                           </button>
                           <button
-                            className="save-action"
+                            className="save-action ds-button ds-button--primary"
                             type="button"
                             onClick={handleBigParserSetup}
                             disabled={bigParserStatus === "working"}
@@ -2843,7 +3123,7 @@ function App() {
                       {bigParserMissingColumns.length > 0 && (
                         <div className="bigparser-chip-list" aria-label="Missing BigParser columns">
                           {bigParserMissingColumns.map((column) => (
-                            <span key={column}>{column}</span>
+                            <span className="ds-pill" key={column}>{column}</span>
                           ))}
                         </div>
                       )}
@@ -2853,14 +3133,14 @@ function App() {
                       )}
                     </div>
 
-                    <div className="admin-section">
-                      <div className="section-heading">
+                    <div className="admin-section ds-panel__section">
+                      <div className="section-heading ds-section-heading">
                         <div>
-                          <span className="eyebrow">Data dictionary</span>
+                          <span className="eyebrow ds-eyebrow">Data dictionary</span>
                           <h3>Column library</h3>
                         </div>
                         <button
-                          className="save-action"
+                          className="save-action ds-button ds-button--primary"
                           type="button"
                           onClick={handleBigParserColumnCreate}
                           disabled={bigParserStatus === "working"}
@@ -2887,9 +3167,10 @@ function App() {
 
                       {bigParserEditableColumns.length > 0 ? (
                         <div className="bigparser-column-editor" aria-label="BigParser selected column editor">
-                          <label className="field">
-                            <span>Column to edit</span>
+                          <label className="field ds-field">
+                            <span className="ds-field__label">Column to edit</span>
                             <select
+                              className="ds-field__control"
                               value={selectedBigParserColumn ? getBigParserColumnKey(selectedBigParserColumn) : ""}
                               onChange={(event) => setBigParserSelectedColumnKey(event.target.value)}
                             >
@@ -2924,7 +3205,7 @@ function App() {
                           </div>
 
                           <button
-                            className="save-action"
+                            className="save-action ds-button ds-button--primary"
                             type="button"
                             onClick={handleBigParserColumnRename}
                             disabled={bigParserStatus === "working" || !selectedBigParserColumn}
@@ -2938,14 +3219,14 @@ function App() {
                       )}
                     </div>
 
-                    <div className="admin-section">
-                      <div className="section-heading">
+                    <div className="admin-section ds-panel__section">
+                      <div className="section-heading ds-section-heading">
                         <div>
-                          <span className="eyebrow">Row entry</span>
+                          <span className="eyebrow ds-eyebrow">Row entry</span>
                           <h3>Add test data</h3>
                         </div>
                         <button
-                          className="save-action"
+                          className="save-action ds-button ds-button--primary"
                           type="button"
                           onClick={handleBigParserSave}
                           disabled={bigParserStatus === "working"}
@@ -2990,10 +3271,10 @@ function App() {
                       </div>
                     </div>
 
-                    <div className="admin-section">
-                      <div className="section-heading">
+                    <div className="admin-section ds-panel__section">
+                      <div className="section-heading ds-section-heading">
                         <div>
-                          <span className="eyebrow">Readback</span>
+                          <span className="eyebrow ds-eyebrow">Readback</span>
                           <h3>Test rows</h3>
                         </div>
                         {bigParserRefreshedAt && (
@@ -3012,8 +3293,8 @@ function App() {
                       )}
 
                       {bigParserRows.length > 0 && (
-                        <div className="bigparser-table" aria-label="BigParser test rows">
-                          <div className="bigparser-table-header">
+                        <div className="bigparser-table ds-data-table" aria-label="BigParser test rows">
+                          <div className="bigparser-table-header ds-data-table__header">
                             <span>{getBigParserColumnName("name", "Name")}</span>
                             <span>{getBigParserColumnName("email", "Email")}</span>
                             <span>{getBigParserColumnName("role", "Role")}</span>
@@ -3021,7 +3302,7 @@ function App() {
                             <span>{getBigParserColumnName("source", "Source")}</span>
                           </div>
                           {bigParserRows.map((row, index) => (
-                            <div className="bigparser-table-row" key={row.rowId || `${row.name}-${row.email}-${index}`}>
+                            <div className="bigparser-table-row ds-data-table__row" key={row.rowId || `${row.name}-${row.email}-${index}`}>
                               <strong>{row.name || "Untitled"}</strong>
                               <span>{row.email || "-"}</span>
                               <span>{row.role || "-"}</span>
@@ -3036,10 +3317,10 @@ function App() {
                 )}
               </div>
 
-              <div className="panel debug-panel">
-                <div className="panel-heading">
+              <div className="panel debug-panel ds-panel">
+                <div className="panel-heading ds-panel__header">
                   <div>
-                    <span className="eyebrow">Debug</span>
+                    <span className="eyebrow ds-eyebrow">Debug</span>
                     <h2>Activity log</h2>
                   </div>
                   <Command size={20} />
@@ -3051,7 +3332,10 @@ function App() {
                   )}
 
                   {activityLog.map((event) => (
-                    <div className={`activity-row activity-${event.status}`} key={event.id}>
+                    <div
+                      className={`activity-row ds-list-row activity-${event.status}`}
+                      key={event.id}
+                    >
                       <ActivityIcon status={event.status} />
                       <div>
                         <strong>{event.action}</strong>

@@ -12,11 +12,15 @@ import { createSupabaseAdmin } from "./supabaseAdmin.js";
 
 const SESSION_COOKIE = "atlas_session";
 const OAUTH_STATE_COOKIE = "atlas_oauth_state";
+const LOGIN_HINT_COOKIE = "atlas_login_hint";
+const GOOGLE_CREDENTIAL_NONCE_COOKIE = "atlas_google_credential_nonce";
 const GOOGLE_AUTH_URL = "https://accounts.google.com/o/oauth2/v2/auth";
 const GOOGLE_TOKEN_URL = "https://oauth2.googleapis.com/token";
 const GOOGLE_JWKS_URL = "https://www.googleapis.com/oauth2/v3/certs";
 const SESSION_MAX_AGE_SECONDS = 60 * 60 * 24 * 7;
 const OAUTH_STATE_MAX_AGE_SECONDS = 10 * 60;
+const LOGIN_HINT_MAX_AGE_SECONDS = 60 * 60 * 24 * 180;
+const GOOGLE_CREDENTIAL_NONCE_MAX_AGE_SECONDS = 10 * 60;
 
 export interface AppUser {
   id: string;
@@ -39,6 +43,21 @@ interface OAuthStatePayload {
   state: string;
   nonce: string;
   exp: number;
+}
+
+interface LoginHintPayload {
+  userId: string;
+  exp: number;
+}
+
+interface GoogleCredentialNoncePayload {
+  nonce: string;
+  exp: number;
+}
+
+interface GoogleAuthUrlOptions {
+  loginHint?: string;
+  prompt?: "select_account";
 }
 
 interface GoogleTokenResponse {
@@ -183,7 +202,54 @@ export const createSessionCookie = (request: Request, userId: string) => {
 
 export const clearSessionCookie = (request: Request) => expiredCookie(SESSION_COOKIE, request);
 
-export const getGoogleAuthUrl = (request: Request, state: string, nonce: string) => {
+export const createLoginHintCookie = (request: Request, userId: string) => {
+  const payload: LoginHintPayload = {
+    userId,
+    exp: Math.floor(Date.now() / 1000) + LOGIN_HINT_MAX_AGE_SECONDS
+  };
+
+  return `${LOGIN_HINT_COOKIE}=${encodeURIComponent(signedToken(payload))}; ${cookieBase(
+    request,
+    LOGIN_HINT_MAX_AGE_SECONDS
+  )}`;
+};
+
+export const clearLoginHintCookie = (request: Request) => expiredCookie(LOGIN_HINT_COOKIE, request);
+
+export const createGoogleCredentialConfig = (request: Request) => {
+  const nonce = randomBytes(24).toString("base64url");
+  const payload: GoogleCredentialNoncePayload = {
+    nonce,
+    exp: Math.floor(Date.now() / 1000) + GOOGLE_CREDENTIAL_NONCE_MAX_AGE_SECONDS
+  };
+
+  return {
+    clientId: getAuthConfig().googleClientId,
+    nonce,
+    cookie: `${GOOGLE_CREDENTIAL_NONCE_COOKIE}=${encodeURIComponent(signedToken(payload))}; ${cookieBase(
+      request,
+      GOOGLE_CREDENTIAL_NONCE_MAX_AGE_SECONDS
+    )}`
+  };
+};
+
+export const readGoogleCredentialNonce = (request: Request) => {
+  const payload = verifySignedToken<GoogleCredentialNoncePayload>(
+    parseCookies(request)[GOOGLE_CREDENTIAL_NONCE_COOKIE]
+  );
+  if (!payload || payload.exp < Math.floor(Date.now() / 1000)) return null;
+  return payload.nonce;
+};
+
+export const clearGoogleCredentialNonceCookie = (request: Request) =>
+  expiredCookie(GOOGLE_CREDENTIAL_NONCE_COOKIE, request);
+
+export const getGoogleAuthUrl = (
+  request: Request,
+  state: string,
+  nonce: string,
+  options: GoogleAuthUrlOptions = { prompt: "select_account" }
+) => {
   const config = getAuthConfig();
   const url = new URL(GOOGLE_AUTH_URL);
 
@@ -193,7 +259,8 @@ export const getGoogleAuthUrl = (request: Request, state: string, nonce: string)
   url.searchParams.set("scope", "openid email profile");
   url.searchParams.set("state", state);
   url.searchParams.set("nonce", nonce);
-  url.searchParams.set("prompt", "select_account");
+  if (options.loginHint) url.searchParams.set("login_hint", options.loginHint);
+  if (options.prompt) url.searchParams.set("prompt", options.prompt);
 
   return url;
 };
@@ -344,18 +411,27 @@ export const upsertGoogleUser = async (claims: GoogleIdClaims): Promise<AppUser>
   return data as AppUser;
 };
 
-export const getCurrentUser = async (request: Request): Promise<AppUser | null> => {
-  const payload = verifySignedToken<SessionPayload>(parseCookies(request)[SESSION_COOKIE]);
-  if (!payload || payload.exp < Math.floor(Date.now() / 1000)) return null;
-
+const getUserById = async (userId: string): Promise<AppUser | null> => {
   const { client: supabase } = createSupabaseAdmin();
-  const { data, error } = await supabase.from("users").select(appUserSelect).eq("id", payload.userId).maybeSingle();
+  const { data, error } = await supabase.from("users").select(appUserSelect).eq("id", userId).maybeSingle();
 
   if (error) {
     throw new Error(error.message);
   }
 
   return (data as AppUser | null) ?? null;
+};
+
+export const getLoginHintUser = async (request: Request): Promise<AppUser | null> => {
+  const payload = verifySignedToken<LoginHintPayload>(parseCookies(request)[LOGIN_HINT_COOKIE]);
+  if (!payload || payload.exp < Math.floor(Date.now() / 1000)) return null;
+  return getUserById(payload.userId);
+};
+
+export const getCurrentUser = async (request: Request): Promise<AppUser | null> => {
+  const payload = verifySignedToken<SessionPayload>(parseCookies(request)[SESSION_COOKIE]);
+  if (!payload || payload.exp < Math.floor(Date.now() / 1000)) return null;
+  return getUserById(payload.userId);
 };
 
 export const requireAuthenticatedUser = async (request: Request): Promise<AppUser | Response> => {

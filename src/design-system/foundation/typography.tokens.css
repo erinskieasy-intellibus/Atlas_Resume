@@ -8,6 +8,8 @@
   --ds-font-size-caption: 13px;
   --ds-font-size-ui: 14px;
   --ds-font-size-field: 16px;
+  --ds-font-size-heading: 16px;
+  --ds-font-size-title: 20px;
 
   --ds-font-weight-normal: 400;
   --ds-font-weight-divider: 490;
@@ -18,6 +20,8 @@
 
   --ds-line-height-caption: 19.5px;
   --ds-line-height-ui: 20px;
+  --ds-line-height-heading: 22px;
+  --ds-line-height-title: 28px;
   --ds-line-height-control: 32px;
   --ds-line-height-field: 57px;
 }

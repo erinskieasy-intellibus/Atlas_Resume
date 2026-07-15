@@ -1,0 +1,158 @@
+@import url("../foundation/colors.tokens.css");
+@import url("../foundation/typography.tokens.css");
+@import url("../foundation/rhythm.tokens.css");
+@import url("../foundation/motion.tokens.css");
+
+.ds-field {
+  display: grid;
+  gap: 6px;
+  min-inline-size: 0;
+  color: var(--ds-color-text-default);
+  font-family: var(--ds-font-family-ui);
+}
+
+.ds-field--full {
+  grid-column: 1 / -1;
+}
+
+.ds-field__label {
+  color: var(--ds-color-text-default);
+  font: var(--ds-font-weight-control) var(--ds-font-size-ui) / var(--ds-line-height-ui) var(--ds-font-family-ui);
+  letter-spacing: var(--ds-letter-spacing);
+}
+
+.ds-field__hint {
+  color: var(--ds-color-text-muted);
+  font: var(--ds-font-weight-normal) var(--ds-font-size-ui) / var(--ds-line-height-ui) var(--ds-font-family-ui);
+}
+
+.ds-field__control {
+  inline-size: 100%;
+  min-block-size: 40px;
+  padding: 0 12px;
+  border: 1px solid var(--ds-color-border-control);
+  border-radius: var(--ds-radius-control);
+  outline: none;
+  background: var(--ds-color-surface-raised);
+  box-shadow: var(--ds-control-shadow);
+  color: var(--ds-color-text-default);
+  font: var(--ds-font-weight-normal) var(--ds-font-size-field) / 38px var(--ds-font-family-ui);
+  letter-spacing: var(--ds-letter-spacing);
+  transition:
+    background-color var(--ds-motion-hover),
+    border-color var(--ds-motion-hover),
+    box-shadow var(--ds-motion-hover),
+    color var(--ds-motion-hover);
+}
+
+.ds-field__control::placeholder {
+  color: var(--ds-color-text-placeholder);
+}
+
+.ds-field__control:hover {
+  border-color: var(--ds-color-border-hover);
+}
+
+.ds-field__control:focus {
+  border-color: var(--ds-color-accent-subtle-border);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--ds-color-accent) 14%, transparent);
+}
+
+.ds-field__control:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+
+textarea.ds-field__control {
+  min-block-size: 112px;
+  padding-block: 10px;
+  line-height: 1.45;
+  resize: vertical;
+}
+
+select.ds-field__control {
+  padding-inline-end: 36px;
+}
+
+.ds-control-shell {
+  display: grid;
+  grid-template-columns: var(--ds-icon-size) minmax(0, 1fr);
+  align-items: center;
+  gap: var(--ds-icon-label-gap);
+  min-block-size: 40px;
+  padding-inline: 12px;
+  border: 1px solid var(--ds-color-border-control);
+  border-radius: var(--ds-radius-control);
+  background: var(--ds-color-surface-raised);
+  box-shadow: var(--ds-control-shadow);
+  color: var(--ds-color-icon-default);
+  transition:
+    background-color var(--ds-motion-hover),
+    border-color var(--ds-motion-hover),
+    box-shadow var(--ds-motion-hover);
+}
+
+.ds-control-shell:hover,
+.ds-control-shell:focus-within {
+  border-color: var(--ds-color-border-hover);
+  background: var(--ds-color-clickable-hover-bg);
+  box-shadow: var(--ds-control-hover-shadow);
+}
+
+.ds-control-shell > svg {
+  inline-size: var(--ds-icon-size);
+  block-size: var(--ds-icon-size);
+  stroke-width: var(--ds-icon-stroke-width);
+}
+
+.ds-control-shell .ds-field__control {
+  min-block-size: 38px;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+.ds-upload {
+  display: grid;
+  place-items: center;
+  gap: 8px;
+  min-block-size: 176px;
+  padding: 20px;
+  border: 1px dashed var(--ds-color-border-control);
+  border-radius: var(--ds-radius-panel);
+  background: var(--ds-color-surface);
+  color: var(--ds-color-text-muted);
+  text-align: center;
+  transition:
+    background-color var(--ds-motion-hover),
+    border-color var(--ds-motion-hover),
+    box-shadow var(--ds-motion-hover);
+}
+
+.ds-upload:hover,
+.ds-upload:focus-within,
+.ds-upload.is-active {
+  border-color: var(--ds-color-border-hover);
+  background: var(--ds-color-clickable-hover-bg);
+  box-shadow: var(--ds-shadow-static);
+}
+
+.ds-upload > svg {
+  inline-size: 24px;
+  block-size: 24px;
+  stroke-width: var(--ds-icon-stroke-width);
+}
+
+.ds-upload strong {
+  color: var(--ds-color-text-default);
+  font-size: var(--ds-font-size-ui);
+  font-weight: var(--ds-font-weight-control);
+}
+
+.ds-upload span {
+  color: var(--ds-color-text-muted);
+  font-size: var(--ds-font-size-ui);
+  font-weight: var(--ds-font-weight-normal);
+}

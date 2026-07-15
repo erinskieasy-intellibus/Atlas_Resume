@@ -60,6 +60,25 @@ export interface AuthResponse {
   user: AuthUser | null;
 }
 
+export interface LoginAccountHint {
+  email: string;
+  fullName: string | null;
+  avatarUrl: string | null;
+}
+
+export interface LoginHintResponse {
+  account: LoginAccountHint | null;
+}
+
+export interface GoogleCredentialConfigResponse {
+  clientId: string;
+  nonce: string;
+}
+
+export interface GoogleCredentialResponse {
+  user: AuthUser;
+}
+
 export interface LogoutResponse {
   ok: boolean;
 }
@@ -265,6 +284,40 @@ export const fetchCurrentUser = async (): Promise<AuthResponse> => {
     credentials: "same-origin"
   });
   return readJson<AuthResponse>(response);
+};
+
+export const fetchLoginHint = async (): Promise<LoginHintResponse> => {
+  const response = await fetch("/api/auth/account-hint", {
+    credentials: "same-origin"
+  });
+  return readJson<LoginHintResponse>(response);
+};
+
+export const clearLoginHint = async (): Promise<LogoutResponse> => {
+  const response = await fetch("/api/auth/account-hint", {
+    method: "DELETE",
+    credentials: "same-origin"
+  });
+  return readJson<LogoutResponse>(response);
+};
+
+export const fetchGoogleCredentialConfig = async (): Promise<GoogleCredentialConfigResponse> => {
+  const response = await fetch("/api/auth/google/config", {
+    credentials: "same-origin"
+  });
+  return readJson<GoogleCredentialConfigResponse>(response);
+};
+
+export const exchangeGoogleCredential = async (credential: string): Promise<GoogleCredentialResponse> => {
+  const response = await fetch("/api/auth/google/credential", {
+    method: "POST",
+    credentials: "same-origin",
+    headers: {
+      "Content-Type": "application/json"
+    },
+    body: JSON.stringify({ credential })
+  });
+  return readJson<GoogleCredentialResponse>(response);
 };
 
 export const logoutCurrentUser = async (): Promise<LogoutResponse> => {

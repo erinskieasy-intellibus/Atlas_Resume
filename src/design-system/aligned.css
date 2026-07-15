@@ -5,6 +5,11 @@
 @import url("./primitives/icon-list.css");
 @import url("./primitives/buttons.css");
 @import url("./primitives/bars.css");
+@import url("./primitives/forms.css");
+@import url("./primitives/surfaces.css");
+@import url("./primitives/feedback.css");
+@import url("./primitives/data-table.css");
+@import url("./primitives/toggle.css");
 @import url("./primitives/context-menu.css");
 @import url("./primitives/select-menu.css");
 @import url("./primitives/pill.css");

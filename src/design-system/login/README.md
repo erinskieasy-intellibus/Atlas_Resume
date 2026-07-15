@@ -10,6 +10,7 @@ Use `login.css` for the approved account-selection login screen. The component o
 - Provider relationship: Google G on the left, three-dot connector, canonical site icon on the right.
 - Site icon: `assets/site-icon.svg` using `.ds-site-icon--auth`; the same asset must be the favicon and top-bar site mark.
 - Account action: `64px` minimum height, `8px` radius, static shadow.
+- Account clear action: a sibling `.ds-login__clear` button inside `.ds-login__account-wrap`, so it remains independently keyboard accessible.
 - Secondary actions: approved `.ds-pill-button` primitive with `14px` separation.
 - Every light clickable uses `--ds-color-clickable-hover-bg`.
 
