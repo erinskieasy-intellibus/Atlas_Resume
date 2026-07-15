@@ -1215,6 +1215,8 @@ function App() {
       }
     ];
   }, [currentActivity?.phase, currentResumeName, extractStatus, profile, reviewFile, savedCandidate, saveStatus, uploadFile]);
+  const visibleActivity =
+    currentActivity?.action === "Job context" && currentActivity.status === "done" ? null : currentActivity;
 
   const recordActivity = (
     action: string,
@@ -2484,7 +2486,7 @@ function App() {
             </button>
           </section>
 
-          <ActivityNotice event={currentActivity} />
+          <ActivityNotice event={visibleActivity} />
 
           {activeTab === "intake" && !activeIntakeJob && isAuthenticated && (
             <section className="panel-grid">
