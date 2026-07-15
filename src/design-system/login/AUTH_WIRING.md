@@ -24,7 +24,7 @@ The approved account card behavior is:
 - Clicking the saved account card starts OAuth with `intent=continue`. The server resolves the signed hint and sends its email to Google as `login_hint` without forcing an account chooser.
 - **Log in to another account** starts OAuth without the saved hint and sends `prompt=select_account`.
 - **Create account** may use the same chooser route; Google owns whether the selected identity is new or existing.
-- Clearing the account card deletes the hint cookie and removes the card from the UI. It does not revoke Google access or delete the Atlas user.
+- Clearing the account card deletes the hint cookie and removes the card from the UI. It does not revoke Google access or delete the Atlas user. Implement this as a separate `.ds-login__clear` button beside `.ds-login__account` inside `.ds-login__account-wrap`; never nest one button inside the other or use a decorative SVG as the interactive control.
 
 See [Google's OAuth web-server parameters](https://developers.google.com/identity/protocols/oauth2/web-server) for `login_hint`, `prompt`, state, nonce, and callback behavior.
 
