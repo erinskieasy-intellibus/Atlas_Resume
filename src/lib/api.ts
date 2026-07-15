@@ -48,6 +48,11 @@ export interface IntakeContextResponse {
   job: JobPosting;
 }
 
+export interface IntakeVerificationResponse {
+  verified: boolean;
+  expiresIn?: number;
+}
+
 export interface AuthUser {
   id: string;
   email: string;
@@ -284,6 +289,29 @@ export const fetchCurrentUser = async (): Promise<AuthResponse> => {
     credentials: "same-origin"
   });
   return readJson<AuthResponse>(response);
+};
+
+export const fetchIntakeVerification = async (jobPostingId: string): Promise<IntakeVerificationResponse> => {
+  const params = new URLSearchParams({ jobId: jobPostingId });
+  const response = await fetch(`/api/intake-verification?${params.toString()}`, {
+    credentials: "same-origin"
+  });
+  return readJson<IntakeVerificationResponse>(response);
+};
+
+export const verifyIntakeAccess = async (
+  jobPostingId: string,
+  turnstileToken: string
+): Promise<IntakeVerificationResponse> => {
+  const response = await fetch("/api/intake-verification", {
+    method: "POST",
+    credentials: "same-origin",
+    headers: {
+      "Content-Type": "application/json"
+    },
+    body: JSON.stringify({ jobPostingId, turnstileToken })
+  });
+  return readJson<IntakeVerificationResponse>(response);
 };
 
 export const fetchLoginHint = async (): Promise<LoginHintResponse> => {

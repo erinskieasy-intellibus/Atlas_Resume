@@ -1,6 +1,5 @@
 import {
   AlertCircle,
-  ArrowRight,
   BriefcaseBusiness,
   Check,
   CheckCircle2,
@@ -35,7 +34,7 @@ import {
   UsersRound,
   X
 } from "lucide-react";
-import { type DragEvent, useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   SENIORITY_OPTIONS,
   type CandidateExperience,
@@ -78,6 +77,7 @@ import {
   fetchCurrentUser,
   fetchGoogleCredentialConfig,
   fetchIntakeContext,
+  fetchIntakeVerification,
   fetchJobPostings,
   fetchLoginHint,
   fetchResumeUrl,
@@ -88,7 +88,8 @@ import {
   saveJobPosting,
   searchCandidates,
   setupBigParserTestColumns,
-  updateFieldConfig
+  updateFieldConfig,
+  verifyIntakeAccess
 } from "./lib/api";
 
 type AppTab = "intake" | "review" | "search" | "admin";
@@ -165,10 +166,39 @@ interface GoogleIdentityServices {
   };
 }
 
+interface AlignedFloatingApi {
+  place: (trigger: HTMLElement, panel: HTMLElement, options?: { root?: HTMLElement }) => void;
+  reset: (panel: HTMLElement, root?: HTMLElement) => void;
+}
+
+interface AlignedScrollbarApi {
+  init: (root?: ParentNode) => void;
+  update: (scroller: HTMLElement) => void;
+}
+
+interface AlignedUploadApi {
+  reset: () => void;
+  selectFile: (file: File) => void;
+  setProgress: (value: number) => void;
+  setState: (state: "idle" | "selected" | "uploading" | "success") => void;
+  setSuccess: (message?: string) => void;
+  setUploading: () => void;
+}
+
+interface AlignedUploadRoot extends HTMLElement {
+  dsUpload?: AlignedUploadApi;
+}
+
 declare global {
   interface Window {
     turnstile?: TurnstileApi;
     google?: GoogleIdentityServices;
+    AlignedFloating?: AlignedFloatingApi;
+    AlignedScrollbar?: AlignedScrollbarApi;
+    AlignedUpload?: {
+      create: (root: AlignedUploadRoot) => AlignedUploadApi | null;
+      init: (root?: ParentNode) => void;
+    };
   }
 }
 
@@ -407,6 +437,113 @@ const ListField = ({
   </label>
 );
 
+interface SelectMenuOption {
+  value: string;
+  label: string;
+}
+
+const SelectMenu = ({
+  id,
+  value,
+  options,
+  onChange
+}: {
+  id: string;
+  value: string;
+  options: SelectMenuOption[];
+  onChange: (value: string) => void;
+}) => {
+  const rootRef = useRef<HTMLDivElement | null>(null);
+  const triggerRef = useRef<HTMLButtonElement | null>(null);
+  const popoverRef = useRef<HTMLDivElement | null>(null);
+  const [open, setOpen] = useState(false);
+  const selected = options.find((option) => option.value === value) ?? options[0];
+
+  useEffect(() => {
+    if (!open) return;
+
+    const placeMenu = () => {
+      if (!triggerRef.current || !popoverRef.current || !rootRef.current) return;
+      window.AlignedFloating?.place(triggerRef.current, popoverRef.current, { root: rootRef.current });
+      window.AlignedScrollbar?.init(rootRef.current);
+      window.AlignedScrollbar?.update(popoverRef.current);
+    };
+    const onPointerDown = (event: PointerEvent) => {
+      if (!rootRef.current?.contains(event.target as Node)) setOpen(false);
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      setOpen(false);
+      triggerRef.current?.focus({ preventScroll: true });
+    };
+    const frame = window.requestAnimationFrame(placeMenu);
+
+    document.addEventListener("pointerdown", onPointerDown);
+    document.addEventListener("keydown", onKeyDown);
+    window.addEventListener("resize", placeMenu);
+    return () => {
+      window.cancelAnimationFrame(frame);
+      document.removeEventListener("pointerdown", onPointerDown);
+      document.removeEventListener("keydown", onKeyDown);
+      window.removeEventListener("resize", placeMenu);
+      if (popoverRef.current && rootRef.current) {
+        window.AlignedFloating?.reset(popoverRef.current, rootRef.current);
+      }
+    };
+  }, [open]);
+
+  return (
+    <div className={`ds-select-menu ${open ? "is-open" : ""}`} data-ds-select-menu ref={rootRef}>
+      <button
+        className="ds-select-trigger"
+        type="button"
+        aria-haspopup="listbox"
+        aria-expanded={open}
+        aria-controls={id}
+        ref={triggerRef}
+        onClick={() => setOpen((current) => !current)}
+        onKeyDown={(event) => {
+          if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+            event.preventDefault();
+            setOpen(true);
+          }
+        }}
+      >
+        <span className="ds-select-value">{selected?.label ?? "Select"}</span>
+        <i className="ds-select-chevron" aria-hidden="true"></i>
+      </button>
+      <div
+        className={`ds-select-popover ${open ? "is-open" : ""}`}
+        id={id}
+        role="listbox"
+        hidden={!open}
+        ref={popoverRef}
+        data-ds-scrollbar
+      >
+        {options.map((option) => (
+          <button
+            className="ds-select-option"
+            type="button"
+            role="option"
+            aria-selected={option.value === value}
+            key={option.value || "all"}
+            onClick={() => {
+              onChange(option.value);
+              setOpen(false);
+              triggerRef.current?.focus({ preventScroll: true });
+            }}
+          >
+            {option.label}
+          </button>
+        ))}
+        <span className="ds-scrollbar__track" aria-hidden="true">
+          <span className="ds-scrollbar__thumb"></span>
+        </span>
+      </div>
+    </div>
+  );
+};
+
 const EmptyState = ({ title, body }: { title: string; body: string }) => (
   <div className="empty-state ds-empty-state">
     <FileText size={20} />
@@ -519,52 +656,6 @@ const CaptchaWidget = ({
   return <div ref={containerRef} className="turnstile-container" />;
 };
 
-const ApplicantVerification = ({
-  required,
-  siteKey,
-  status,
-  resetSignal,
-  onTokenChange,
-  onError
-}: {
-  required: boolean;
-  siteKey: string;
-  status: AsyncStatus;
-  resetSignal: number;
-  onTokenChange: (token: string) => void;
-  onError: (message: string) => void;
-}) => {
-  if (!required) return null;
-
-  if (status === "working") {
-    return <InlineLoader label="Loading verification" detail="Preparing the applicant verification challenge." />;
-  }
-
-  if (status === "error" || !siteKey) {
-    return (
-      <div className="captcha-box captcha-error ds-notice ds-notice--danger" role="alert">
-        <ShieldCheck size={16} />
-        <span>Applicant verification is unavailable. Check the Turnstile environment variables.</span>
-      </div>
-    );
-  }
-
-  return (
-    <div className="captcha-box ds-detail-card">
-      <div>
-        <strong>Applicant verification</strong>
-        <span>Complete this check before processing the resume.</span>
-      </div>
-      <CaptchaWidget
-        siteKey={siteKey}
-        resetSignal={resetSignal}
-        onTokenChange={onTokenChange}
-        onError={onError}
-      />
-    </div>
-  );
-};
-
 const GoogleLogo = () => (
   <svg width="18" height="18" viewBox="0 0 48 48" aria-hidden="true">
     <path
@@ -600,6 +691,68 @@ const LoginBrandRow = () => (
       <Layers3 className="ds-site-icon ds-site-icon--auth" aria-hidden="true" />
     </div>
   </div>
+);
+
+const IntakeVerificationPage = ({
+  job,
+  captchaSiteKey,
+  captchaStatus,
+  verificationStatus,
+  resetSignal,
+  onToken,
+  onError
+}: {
+  job: JobPosting;
+  captchaSiteKey: string;
+  captchaStatus: AsyncStatus;
+  verificationStatus: AsyncStatus;
+  resetSignal: number;
+  onToken: (token: string) => void;
+  onError: (message: string) => void;
+}) => (
+  <main className="auth-page ds-login-page">
+    <section className="ds-login atlas-login atlas-intake-verification" aria-labelledby="intake-verification-title">
+      <LoginBrandRow />
+      <h1 className="ds-login__title" id="intake-verification-title">
+        Verify your application
+      </h1>
+      <p className="ds-login__copy">Complete the secure check to continue to {job.title}.</p>
+
+      {captchaStatus === "working" || verificationStatus === "working" ? (
+        <InlineLoader
+          label={verificationStatus === "working" ? "Verifying access" : "Loading verification"}
+          detail="Preparing the approved application link."
+        />
+      ) : captchaStatus === "error" || !captchaSiteKey ? (
+        <div className="captcha-box captcha-error ds-notice ds-notice--danger" role="alert">
+          <ShieldCheck size={16} />
+          <span>Applicant verification is unavailable. Please refresh and try again.</span>
+        </div>
+      ) : (
+        <div className="captcha-box intake-captcha-box ds-detail-card">
+          <div>
+            <strong>Applicant verification</strong>
+            <span>The resume workflow unlocks after this check.</span>
+          </div>
+          <CaptchaWidget
+            siteKey={captchaSiteKey}
+            resetSignal={resetSignal}
+            onTokenChange={(token) => {
+              if (token) onToken(token);
+            }}
+            onError={onError}
+          />
+        </div>
+      )}
+
+      {verificationStatus === "error" && (
+        <div className="captcha-box captcha-error ds-notice ds-notice--danger" role="alert">
+          <AlertCircle size={16} />
+          <span>Verification did not complete. Please try the challenge again.</span>
+        </div>
+      )}
+    </section>
+  </main>
 );
 
 const AuthPage = ({
@@ -912,6 +1065,7 @@ function App() {
   const [adminView, setAdminView] = useState<AdminView>("setup");
   const [adminMenuExpanded, setAdminMenuExpanded] = useState(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const uploadRootRef = useRef<AlignedUploadRoot | null>(null);
   const [uploadFile, setUploadFile] = useState<File | null>(null);
   const [reviewFile, setReviewFile] = useState<File | null>(null);
   const [profile, setProfile] = useState<CandidateProfile>(emptyCandidateProfile);
@@ -927,7 +1081,6 @@ function App() {
   const [sidebarCollapsed, setSidebarCollapsed] = useState(
     () => typeof window !== "undefined" && window.matchMedia("(max-width: 900px)").matches
   );
-  const [isDragActive, setIsDragActive] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [paletteQuery, setPaletteQuery] = useState("");
   const [paletteIndex, setPaletteIndex] = useState(0);
@@ -942,8 +1095,9 @@ function App() {
   const [googleSignInStatus, setGoogleSignInStatus] = useState<AsyncStatus>("idle");
   const [captchaSiteKey, setCaptchaSiteKey] = useState("");
   const [captchaStatus, setCaptchaStatus] = useState<AsyncStatus>("idle");
-  const [captchaToken, setCaptchaToken] = useState("");
   const [captchaResetSignal, setCaptchaResetSignal] = useState(0);
+  const [intakeVerified, setIntakeVerified] = useState(false);
+  const [intakeVerificationStatus, setIntakeVerificationStatus] = useState<AsyncStatus>("idle");
   const [jobs, setJobs] = useState<JobPosting[]>([]);
   const [jobsStatus, setJobsStatus] = useState<AsyncStatus>("idle");
   const [jobForm, setJobForm] = useState<JobPostingInput>(emptyJobPostingInput);
@@ -977,9 +1131,12 @@ function App() {
   const activeFieldCount = useMemo(() => fieldConfig.filter((field) => field.enabled).length, [fieldConfig]);
   const isAuthenticated = Boolean(currentUser);
   const isAdmin = Boolean(currentUser?.isAdmin);
+  const requestedJobId = new URLSearchParams(window.location.search).get("jobId")?.trim() ?? "";
   const isAnonymousGateVisible =
     !isAuthenticated &&
-    (activeTab === "search" || activeTab === "admin" || (activeTab === "intake" && !activeIntakeJob));
+    (activeTab === "search" ||
+      activeTab === "admin" ||
+      (activeTab === "intake" && !activeIntakeJob && (!requestedJobId || intakeJobStatus === "error")));
   const requiresCaptcha = !isAuthenticated;
   const openJobs = useMemo(() => jobs.filter((job) => job.status === "open"), [jobs]);
   const selectedSearchJob = jobs.find((job) => job.id === searchJobPostingId) ?? null;
@@ -1083,11 +1240,6 @@ function App() {
     setCurrentActivity(event);
     setActivityLog((current) => [event, ...current].slice(0, 10));
     setStatusMessage(message);
-  };
-
-  const resetCaptcha = () => {
-    setCaptchaToken("");
-    setCaptchaResetSignal((value) => value + 1);
   };
 
   const buildIntakeLink = (jobId: string) => {
@@ -1295,6 +1447,7 @@ function App() {
       try {
         const result = await fetchIntakeContext(jobId);
         if (!cancelled) {
+          setIntakeVerificationStatus("working");
           setActiveIntakeJob(result.job);
           setIntakeJobStatus("done");
           setActiveTab("intake");
@@ -1316,6 +1469,40 @@ function App() {
       cancelled = true;
     };
   }, []);
+
+  useEffect(() => {
+    if (isAuthenticated) {
+      setIntakeVerified(true);
+      setIntakeVerificationStatus("done");
+      return;
+    }
+
+    if (!activeIntakeJob) {
+      setIntakeVerified(false);
+      setIntakeVerificationStatus("idle");
+      return;
+    }
+
+    let cancelled = false;
+    const loadVerification = async () => {
+      setIntakeVerificationStatus("working");
+      try {
+        const result = await fetchIntakeVerification(activeIntakeJob.id);
+        if (cancelled) return;
+        setIntakeVerified(result.verified);
+        setIntakeVerificationStatus(result.verified ? "done" : "idle");
+      } catch {
+        if (cancelled) return;
+        setIntakeVerified(false);
+        setIntakeVerificationStatus("idle");
+      }
+    };
+
+    void loadVerification();
+    return () => {
+      cancelled = true;
+    };
+  }, [activeIntakeJob, isAuthenticated]);
 
   useEffect(() => {
     let cancelled = false;
@@ -1462,6 +1649,16 @@ function App() {
     }
   }, [paletteOpen]);
 
+  useEffect(() => {
+    const frame = window.requestAnimationFrame(() => {
+      window.AlignedScrollbar?.init(document);
+      document.querySelectorAll<HTMLElement>("[data-ds-scrollbar]").forEach((scroller) => {
+        window.AlignedScrollbar?.update(scroller);
+      });
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [activeTab, activityLog.length, adminMenuExpanded, authStatus, jobs.length, paletteOpen, searchResults.length, sidebarCollapsed]);
+
   const paletteCommands = useMemo<PaletteCommand[]>(
     () =>
       [
@@ -1510,12 +1707,34 @@ function App() {
     }
   };
 
+  const handleIntakeVerification = async (token: string) => {
+    if (!activeIntakeJob) return;
+
+    setIntakeVerificationStatus("working");
+    try {
+      const result = await verifyIntakeAccess(activeIntakeJob.id, token);
+      setIntakeVerified(result.verified);
+      setIntakeVerificationStatus(result.verified ? "done" : "error");
+      if (result.verified) {
+        recordActivity("Applicant verification", "done", "Application access verified.");
+      }
+    } catch (error) {
+      setIntakeVerified(false);
+      setIntakeVerificationStatus("error");
+      setCaptchaResetSignal((value) => value + 1);
+      const { message, ...meta } = getErrorActivity(error, "Applicant verification failed.");
+      recordActivity("Applicant verification", "error", message, meta);
+    }
+  };
+
   const handleLogout = async () => {
     setAuthStatus("loading");
 
     try {
       await logoutCurrentUser();
       if (currentUser) setLoginHint(toLoginAccountHint(currentUser));
+      setIntakeVerified(false);
+      setIntakeVerificationStatus(activeIntakeJob ? "working" : "idle");
       setCurrentUser(null);
       setAuthStatus("anonymous");
       setActiveTab("intake");
@@ -1582,35 +1801,35 @@ function App() {
     };
   }, [authStatus, currentUser, isAnonymousGateVisible, loginHint]);
 
-  const handleExtract = async () => {
+  const handleExtract = async (selectedFile?: File) => {
     if (!activeIntakeJob) {
       setExtractStatus("error");
       recordActivity("Job context", "error", "Select an open job posting before processing a resume.");
       return;
     }
 
-    if (!uploadFile) {
+    const fileForReview = selectedFile ?? uploadFile;
+    if (!fileForReview) {
       setExtractStatus("error");
       recordActivity("Resume extraction", "error", "Choose a resume file first.");
       return;
     }
 
-    if (requiresCaptcha && !captchaToken) {
+    if (requiresCaptcha && !intakeVerified) {
       setExtractStatus("error");
       recordActivity("Applicant verification", "error", "Complete the verification challenge before extraction.");
       return;
     }
 
-    const fileForReview = uploadFile;
     const jobForReview = activeIntakeJob;
-    const tokenForRequest = requiresCaptcha ? captchaToken : undefined;
     setExtractStatus("working");
+    uploadRootRef.current?.dsUpload?.setUploading();
+    uploadRootRef.current?.dsUpload?.setProgress(42);
     recordActivity("Resume extraction", "working", `Processing resume for ${jobForReview.title}.`);
 
     try {
       const result = await extractResume(fileForReview, {
-        jobPostingId: jobForReview.id,
-        turnstileToken: tokenForRequest
+        jobPostingId: jobForReview.id
       });
       if (result.fieldConfig) {
         setFieldConfig(mergeFieldConfig(result.fieldConfig));
@@ -1623,16 +1842,15 @@ function App() {
       }
       setProfile(normalizeCandidateProfile(result.profile));
       setExtractStatus("done");
+      uploadRootRef.current?.dsUpload?.setSuccess("Extraction complete");
       recordActivity("Resume extraction", "done", "Extraction complete. Review the profile before saving.");
       setActiveTab("review");
     } catch (error) {
       setExtractStatus("error");
+      uploadRootRef.current?.dsUpload?.setProgress(0);
+      uploadRootRef.current?.dsUpload?.setState("selected");
       const { message, ...meta } = getErrorActivity(error, "Extraction failed.");
       recordActivity("Resume extraction", "error", message, meta);
-    } finally {
-      if (requiresCaptcha) {
-        resetCaptcha();
-      }
     }
   };
 
@@ -1649,20 +1867,18 @@ function App() {
       return;
     }
 
-    if (requiresCaptcha && !captchaToken) {
+    if (requiresCaptcha && !intakeVerified) {
       setSaveStatus("error");
       recordActivity("Applicant verification", "error", "Complete the verification challenge before saving.");
       return;
     }
 
-    const tokenForRequest = requiresCaptcha ? captchaToken : undefined;
     setSaveStatus("working");
     recordActivity("Candidate save", "working", "Saving the resume, profile, and vector embedding.");
 
     try {
       const result = await saveCandidate(reviewFile, profile, {
-        jobPostingId: activeIntakeJob.id,
-        turnstileToken: tokenForRequest
+        jobPostingId: activeIntakeJob.id
       });
       const candidateWithJob = {
         ...result.candidate,
@@ -1678,15 +1894,11 @@ function App() {
       setSaveStatus("error");
       const { message, ...meta } = getErrorActivity(error, "Save failed.");
       recordActivity("Candidate save", "error", message, meta);
-    } finally {
-      if (requiresCaptcha) {
-        resetCaptcha();
-      }
     }
   };
 
   const handleSelectedFile = (file: File | null) => {
-    if (!file) return;
+    if (!file) return false;
 
     if (!activeIntakeJob) {
       setUploadFile(null);
@@ -1695,7 +1907,7 @@ function App() {
       if (fileInputRef.current) {
         fileInputRef.current.value = "";
       }
-      return;
+      return false;
     }
 
     if (!isAllowedResumeFile(file)) {
@@ -1705,7 +1917,7 @@ function App() {
       if (fileInputRef.current) {
         fileInputRef.current.value = "";
       }
-      return;
+      return false;
     }
 
     setUploadFile(file);
@@ -1716,15 +1928,43 @@ function App() {
     setExtractStatus("idle");
     setSaveStatus("idle");
     setResumeUrlStatus("idle");
-    resetCaptcha();
     recordActivity("Resume upload", "done", `${file.name} is ready for extraction.`);
+    return true;
   };
 
-  const handleDrop = (event: DragEvent<HTMLDivElement>) => {
-    event.preventDefault();
-    setIsDragActive(false);
-    handleSelectedFile(event.dataTransfer.files?.[0] ?? null);
+  const clearUploadSelection = () => {
+    setUploadFile(null);
+    setExtractStatus("idle");
+    if (fileInputRef.current) fileInputRef.current.value = "";
   };
+
+  useEffect(() => {
+    if (activeTab !== "intake" || !uploadRootRef.current) return;
+
+    const root = uploadRootRef.current;
+    const upload = window.AlignedUpload?.create(root);
+    if (!upload) return;
+
+    const onFileSelected = (event: Event) => {
+      const file = (event as CustomEvent<{ file?: File }>).detail?.file ?? null;
+      if (!handleSelectedFile(file)) upload.reset();
+    };
+    const onSubmit = (event: Event) => {
+      event.preventDefault();
+      const file = (event as CustomEvent<{ file?: File }>).detail?.file;
+      if (file) void handleExtract(file);
+    };
+    const onReset = () => clearUploadSelection();
+
+    root.addEventListener("ds-upload:file-selected", onFileSelected);
+    root.addEventListener("ds-upload:submit", onSubmit);
+    root.addEventListener("ds-upload:reset", onReset);
+    return () => {
+      root.removeEventListener("ds-upload:file-selected", onFileSelected);
+      root.removeEventListener("ds-upload:submit", onSubmit);
+      root.removeEventListener("ds-upload:reset", onReset);
+    };
+  }, [activeTab, activeIntakeJob?.id, intakeVerified]);
 
   const handleSearch = async () => {
     if (!isAuthenticated) {
@@ -1907,6 +2147,28 @@ function App() {
     return <AuthLoadingPage />;
   }
 
+  if (!isAuthenticated && requestedJobId && !activeIntakeJob && intakeJobStatus !== "error") {
+    return <AuthLoadingPage />;
+  }
+
+  if (!isAuthenticated && activeIntakeJob && !intakeVerified) {
+    return (
+      <IntakeVerificationPage
+        job={activeIntakeJob}
+        captchaSiteKey={captchaSiteKey}
+        captchaStatus={captchaStatus}
+        verificationStatus={intakeVerificationStatus}
+        resetSignal={captchaResetSignal}
+        onToken={(token) => void handleIntakeVerification(token)}
+        onError={(message) => {
+          setIntakeVerificationStatus("error");
+          if (message.includes("script") || message.includes("loaded")) setCaptchaStatus("error");
+          recordActivity("Applicant verification", "error", message);
+        }}
+      />
+    );
+  }
+
   const anonymousGate = !isAuthenticated
     ? activeTab === "search"
       ? { title: "Sign in to search candidates", body: "Candidate search and resume links are available to signed-in users." }
@@ -1953,7 +2215,6 @@ function App() {
                 aria-hidden="true"
               />
               <div className="ds-side-brand-name">Atlas Resumes</div>
-              <span className="plan-pill atlas-side-role ds-pill">{isAdmin ? "Admin" : isAuthenticated ? "User" : "Public"}</span>
               <button
                 className="collapse-button ds-context-trigger"
                 type="button"
@@ -1965,7 +2226,7 @@ function App() {
               </button>
             </header>
 
-            <nav className="ds-side-nav atlas-side-nav" aria-label="Primary">
+            <nav className="ds-side-nav atlas-side-nav" aria-label="Primary" data-ds-scrollbar>
               <button className="sidebar-search atlas-side-search ds-top-action" type="button" onClick={() => setPaletteOpen(true)}>
                 <Search size={16} />
                 <span>Quick search...</span>
@@ -2072,6 +2333,9 @@ function App() {
                   </div>
                 </>
               )}
+              <span className="ds-scrollbar__track" aria-hidden="true">
+                <span className="ds-scrollbar__thumb"></span>
+              </span>
             </nav>
 
             <footer className="ds-side-footer atlas-side-footer">
@@ -2158,7 +2422,7 @@ function App() {
           </aside>
         )}
 
-        <section className="content">
+        <section className="content" data-ds-scrollbar>
           <header className="dashboard-header ds-bar">
             <div className="header-left">
               {sidebarCollapsed && (
@@ -2180,7 +2444,9 @@ function App() {
             <strong>{tabLabels[activeTab]}</strong>
             <div className="header-actions ds-bar__group">
               <div className={`status-pill ds-pill status-${statusMessage ? "visible" : "idle"}`}>
-                {isWorking ? <Loader2 className="spin" size={16} /> : <Sparkles size={16} />}
+                <span className="ds-pill__icon" aria-hidden="true">
+                  {isWorking ? <Loader2 className="spin" /> : <Sparkles />}
+                </span>
                 <span>{statusMessage || "Ready"}</span>
               </div>
             </div>
@@ -2320,68 +2586,91 @@ function App() {
                   </div>
                 )}
 
-                <div
-                  className={`dropzone ds-upload ${isDragActive ? "dropzone-active is-active" : ""}`}
-                  onDragEnter={(event) => {
-                    event.preventDefault();
-                    setIsDragActive(true);
-                  }}
-                  onDragOver={(event) => {
-                    event.preventDefault();
-                    setIsDragActive(true);
-                  }}
-                  onDragLeave={(event) => {
-                    event.preventDefault();
-                    setIsDragActive(false);
-                  }}
-                  onDrop={handleDrop}
+                <section
+                  className={`ds-upload atlas-upload ${uploadFile ? "has-file" : ""} ${
+                    extractStatus === "working" ? "is-uploading" : ""
+                  }`}
+                  aria-labelledby="atlas-upload-title"
+                  data-ds-upload
+                  data-upload-state={extractStatus === "working" ? "uploading" : uploadFile ? "selected" : "idle"}
+                  data-submit-label="Extract candidate profile"
+                  data-uploading-label="Extracting..."
+                  data-success-label="Extraction complete"
+                  ref={uploadRootRef}
                 >
+                  <h3 className="ds-upload__title" id="atlas-upload-title">Upload your resume</h3>
+                  <p className="ds-upload__description">
+                    Add the resume that should be extracted for {activeIntakeJob.title}.
+                  </p>
+
+                  <button
+                    className="ds-upload__dropzone"
+                    type="button"
+                    aria-label="Choose resume file"
+                    data-ds-upload-dropzone
+                  >
+                    <span className="ds-upload__browse">Browse Files</span>
+                    <span className="ds-upload__prompt">Click to upload <span>or drag and drop</span></span>
+                    <span className="ds-upload__help">PDF, DOCX, TXT, or Markdown (max. 8 MB)</span>
+                  </button>
                   <input
+                    className="ds-upload__input"
                     ref={fileInputRef}
                     type="file"
                     accept=".pdf,.docx,.txt,.md,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,text/plain,text/markdown"
-                    onChange={(event) => {
-                      handleSelectedFile(event.target.files?.[0] ?? null);
-                    }}
+                    data-ds-upload-input
                   />
-                  <UploadCloud size={20} />
-                  <strong>{uploadFile ? uploadFile.name : "Drop resume here"}</strong>
-                  <span>{uploadFile ? formatBytes(uploadFile.size) : "PDF, DOCX, TXT, or Markdown under 8 MB"}</span>
-                  <button className="file-picker-button ds-button" type="button" onClick={() => fileInputRef.current?.click()}>
-                    Choose file
-                  </button>
-                </div>
 
-                {extractStatus === "working" && (
-                  <InlineLoader
-                    label="Extracting resume"
-                    detail="Parsing the file, loading field rules, and waiting for OpenAI."
-                  />
-                )}
-
-                <ApplicantVerification
-                  required={requiresCaptcha}
-                  siteKey={captchaSiteKey}
-                  status={captchaStatus}
-                  resetSignal={captchaResetSignal}
-                  onTokenChange={setCaptchaToken}
-                  onError={(message) => {
-                    if (message.includes("script") || message.includes("loaded")) {
-                      setCaptchaStatus("error");
-                    }
-                    recordActivity("Applicant verification", "error", message);
-                  }}
-                />
-
-                <button
-                  className="primary-action ds-button ds-button--primary"
-                  onClick={handleExtract}
-                  disabled={extractStatus === "working" || (requiresCaptcha && !captchaToken)}
-                >
-                  {extractStatus === "working" ? <Loader2 className="spin" size={16} /> : <Sparkles size={16} />}
-                  <span>{extractStatus === "working" ? "Extracting" : "Extract candidate profile"}</span>
-                  <ArrowRight size={16} />
-                </button>
+                  <div className="ds-upload__file-panel" aria-live="polite">
+                    <div className="ds-upload__file-row">
+                      <span className="ds-upload__file-icon" aria-hidden="true">
+                        <FileText />
+                      </span>
+                      <span className="ds-upload__file-copy">
+                        <strong className="ds-upload__file-name" data-ds-upload-name>
+                          {uploadFile?.name || "No file selected"}
+                        </strong>
+                        <small className="ds-upload__file-size" data-ds-upload-size>
+                          {extractStatus === "working"
+                            ? "Extracting candidate profile..."
+                            : uploadFile
+                              ? formatBytes(uploadFile.size)
+                              : "0 MB"}
+                        </small>
+                        <span className="ds-upload__progress" aria-hidden="true">
+                          <span className="atlas-extraction-progress" data-ds-upload-progress></span>
+                        </span>
+                      </span>
+                      <button
+                        className="ds-upload__remove"
+                        type="button"
+                        aria-label="Remove selected file"
+                        data-ds-upload-remove
+                        disabled={extractStatus === "working"}
+                      >
+                        <X aria-hidden="true" />
+                      </button>
+                    </div>
+                    <div className="ds-upload__actions">
+                      <button
+                        className="ds-upload__cancel"
+                        type="button"
+                        data-ds-upload-cancel
+                        disabled={extractStatus === "working"}
+                      >
+                        Cancel
+                      </button>
+                      <button
+                        className="ds-upload__submit"
+                        type="button"
+                        data-ds-upload-submit
+                        disabled={extractStatus === "working" || !uploadFile || (requiresCaptcha && !intakeVerified)}
+                      >
+                        {extractStatus === "working" ? "Extracting..." : "Extract candidate profile"}
+                      </button>
+                    </div>
+                  </div>
+                </section>
               </div>
 
               <div className="panel ds-panel">
@@ -2407,7 +2696,7 @@ function App() {
                   <button
                     className="save-action ds-button ds-button--primary"
                     onClick={handleSave}
-                    disabled={saveStatus === "working" || !profile.fullName || (requiresCaptcha && !captchaToken)}
+                    disabled={saveStatus === "working" || !profile.fullName || (requiresCaptcha && !intakeVerified)}
                   >
                     {saveStatus === "working" ? <Loader2 className="spin" size={16} /> : <Check size={16} />}
                     <span>{saveStatus === "working" ? "Saving" : "Confirm profile"}</span>
@@ -2430,20 +2719,6 @@ function App() {
                     </div>
                   </div>
                 )}
-
-                <ApplicantVerification
-                  required={requiresCaptcha}
-                  siteKey={captchaSiteKey}
-                  status={captchaStatus}
-                  resetSignal={captchaResetSignal}
-                  onTokenChange={setCaptchaToken}
-                  onError={(message) => {
-                    if (message.includes("script") || message.includes("loaded")) {
-                      setCaptchaStatus("error");
-                    }
-                    recordActivity("Applicant verification", "error", message);
-                  }}
-                />
 
                 <div className="form-grid">
                   {enabled("fullName") && (
@@ -2748,44 +3023,22 @@ function App() {
                 </div>
 
                 {isAuthenticated && (
-                  <label className="scope-select ds-field">
+                  <div className="scope-select">
                     <span className="ds-field__label">Candidate scope</span>
-                    <select
-                      className="ds-field__control"
+                    <SelectMenu
+                      id="candidate-scope-menu"
                       value={searchJobPostingId}
-                      onChange={(event) => {
-                        setSearchJobPostingId(event.target.value);
+                      options={[
+                        { value: "", label: "All candidates" },
+                        ...jobs.map((job) => ({ value: job.id, label: job.title }))
+                      ]}
+                      onChange={(nextValue) => {
+                        setSearchJobPostingId(nextValue);
                         setSelectedCandidate(null);
                       }}
-                    >
-                      <option value="">All candidates</option>
-                      {jobs.map((job) => (
-                        <option key={job.id} value={job.id}>
-                          {job.title}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
+                    />
+                  </div>
                 )}
-
-                <div className="search-box ds-control-shell">
-                  <Search size={16} />
-                  <input
-                    className="ds-field__control"
-                    value={searchQuery}
-                    onChange={(event) => setSearchQuery(event.target.value)}
-                    onKeyDown={(event) => {
-                      if (event.key === "Enter") {
-                        void handleSearch();
-                      }
-                    }}
-                    placeholder="Find senior management candidates with operations experience"
-                  />
-                  <button className="ds-button ds-button--primary" onClick={handleSearch} disabled={searchStatus === "working"}>
-                    {searchStatus === "working" ? <Loader2 className="spin" size={16} /> : <ChevronRight size={16} />}
-                    <span>Search</span>
-                  </button>
-                </div>
 
                 <div className="result-stack">
                   {savedCandidate && (
@@ -3349,6 +3602,9 @@ function App() {
               </div>
             </section>
           )}
+          <span className="ds-scrollbar__track" aria-hidden="true">
+            <span className="ds-scrollbar__thumb"></span>
+          </span>
         </section>
       </section>
 
@@ -3396,7 +3652,7 @@ function App() {
                 <kbd className="ds-kbd">Esc</kbd>
               </label>
             </header>
-            <div className="ds-modal__body atlas-command-body">
+            <div className="ds-modal__body atlas-command-body" data-ds-scrollbar>
               {filteredPaletteCommands.length === 0 ? (
                 <div className="atlas-command-empty">No matching commands.</div>
               ) : (
@@ -3420,6 +3676,9 @@ function App() {
                   </div>
                 </>
               )}
+              <span className="ds-scrollbar__track" aria-hidden="true">
+                <span className="ds-scrollbar__thumb"></span>
+              </span>
             </div>
             <footer className="ds-modal__footer">
               <kbd className="ds-kbd">Up</kbd>

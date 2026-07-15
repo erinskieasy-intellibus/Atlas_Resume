@@ -58,6 +58,12 @@ Every product page includes the site icon as its SVG favicon by default:
 
 After authentication, the approved identity handoff is `.ds-side-account` inside the pinned `.ds-side-footer`. It must remain at the bottom of the side panel and outside the scrolling navigation on every signed-in screen.
 
+## Uploads
+
+`upload/upload.css` and `upload/upload.behavior.js` define the reusable upload component. It includes idle, dragging, selected, uploading, and success presentation; browse and drag-and-drop selection; file review; reset/remove controls; progress; and an application-facing submit event.
+
+Upload surfaces use the shared panel radius, control border, static shadow, typography hierarchy, button treatment, hover behavior, and smooth motion. The uploaded-file row uses 14px/500 primary text and secondary metadata styling. Simulation is opt-in through `data-ds-upload-demo`; production integrations handle the cancelable `ds-upload:submit` event and control progress through the component API.
+
 ## Buttons
 
 Buttons are part of the same rhythm as menus.
@@ -83,22 +89,6 @@ Top bars, bottom bars, footer link rows, and compact utility bars use the same i
 - Icon-to-label gap: `5px`.
 - Icon stroke: shared `--ds-icon-stroke-width`.
 - Links do not introduce one-off colors unless the product explicitly marks them as a primary action.
-
-## Forms
-
-Fields use `.ds-field`, `.ds-field__label`, and `.ds-field__control`. Controls are `40px` tall, use the `16px` field size, share the control border and static shadow, and keep the same focus treatment across inputs, textareas, and native selects. Search controls compose `.ds-control-shell` with a borderless field control. Upload targets use `.ds-upload`.
-
-## Surfaces
-
-Application surfaces use `.ds-panel`, `.ds-panel__header`, and `.ds-panel__section`. Small information groupings use `.ds-detail-card`; repeated selectable rows use `.ds-list-row`. Product styles may define layout tracks and responsive placement, but they must not replace the system's border, surface, radius, shadow, or type hierarchy.
-
-## Feedback
-
-Loading, success, and error notices use `.ds-notice` with the appropriate tone modifier. Empty states use `.ds-empty-state`. Semantic colors are reserved for status communication and use the shared semantic surface and border tokens.
-
-## Data And Toggles
-
-Structured data uses `.ds-data-table`, `.ds-data-table__header`, and `.ds-data-table__row`; product CSS supplies only the column tracks. Binary settings use `.ds-toggle` and `.ds-toggle__track`. Role, status, candidate, and metadata labels continue to use `.ds-pill`.
 
 ## Context Menus
 

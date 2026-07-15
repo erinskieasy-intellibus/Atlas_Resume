@@ -102,11 +102,6 @@
   text-align: center;
 }
 
-.ds-login__account-wrap {
-  position: relative;
-  inline-size: 100%;
-}
-
 .ds-login__account {
   position: relative;
   inline-size: 100%;
@@ -129,12 +124,6 @@
     box-shadow var(--ds-motion-hover);
 }
 
-.ds-login__account:disabled,
-.ds-login__clear:disabled {
-  cursor: wait;
-  opacity: 0.7;
-}
-
 .ds-login__account:hover,
 .ds-login__account:focus-visible {
   background: var(--ds-color-clickable-hover-bg);
@@ -153,10 +142,6 @@
   background: #ff8718;
   color: var(--ds-color-white);
   font: var(--ds-font-weight-brand) 20px / 1 var(--ds-font-family-ui);
-}
-
-img.ds-login__avatar {
-  object-fit: cover;
 }
 
 .ds-login__account-copy {
@@ -189,30 +174,8 @@ img.ds-login__avatar {
   inset-block-start: 23px;
   inline-size: 18px;
   block-size: 18px;
-  display: grid;
-  place-items: center;
-  padding: 0;
-  border: 0;
-  background: transparent;
-  color: var(--ds-color-icon-muted);
-  cursor: pointer;
-}
-
-.ds-login__clear:hover,
-.ds-login__clear:focus-visible {
-  color: var(--ds-color-text-strong);
-  outline: none;
-}
-
-.ds-login__clear:focus-visible {
-  box-shadow: 0 0 0 2px var(--ds-color-surface), 0 0 0 4px var(--ds-color-border-hover);
-}
-
-.ds-login__clear svg {
-  inline-size: 18px;
-  block-size: 18px;
   fill: none;
-  stroke: currentColor;
+  stroke: var(--ds-color-icon-muted);
   stroke-linecap: round;
   stroke-linejoin: round;
   stroke-width: 1.8;
