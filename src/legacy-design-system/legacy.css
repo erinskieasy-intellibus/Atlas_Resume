@@ -1,0 +1,8 @@
+/* Temporary compatibility layer. Keep this before design-system/aligned.css. */
+@import url("./compatibility.tokens.css");
+@import url("./buttons.css");
+@import url("./forms.css");
+@import url("./surfaces.css");
+@import url("./feedback.css");
+@import url("./data-table.css");
+@import url("./toggle.css");

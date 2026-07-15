@@ -1,0 +1,18 @@
+/* Remove each token only after the approved design system defines its replacement. */
+:root,
+[data-ds-theme="aligned"] {
+  --ds-color-accent-surface: #f4f7fb;
+  --ds-color-accent-subtle-border: #cfd9e7;
+  --ds-color-success: #14735b;
+  --ds-color-success-surface: #f3faf7;
+  --ds-color-success-border: #bfddd4;
+  --ds-color-warning: #8a5a00;
+  --ds-color-warning-surface: #fff9ed;
+  --ds-color-warning-border: #ead7ad;
+  --ds-color-danger-surface: #fff7f7;
+  --ds-color-danger-border: #efc7ca;
+  --ds-font-size-heading: 16px;
+  --ds-font-size-title: 20px;
+  --ds-line-height-heading: 22px;
+  --ds-line-height-title: 28px;
+}

@@ -1,0 +1,16 @@
+/* Legacy button variants not yet represented by approved primitives. */
+.ds-button > svg {
+  inline-size: var(--ds-icon-size);
+  block-size: var(--ds-icon-size);
+  flex: 0 0 var(--ds-icon-size);
+  stroke-width: var(--ds-icon-stroke-width);
+}
+
+.ds-button--icon {
+  inline-size: var(--ds-control-height);
+  padding: 0;
+}
+
+.ds-button--danger {
+  color: var(--ds-color-danger);
+}

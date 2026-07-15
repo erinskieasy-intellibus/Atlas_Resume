@@ -1,0 +1,47 @@
+/* Legacy data-table shell. */
+.ds-data-table {
+  min-inline-size: 0;
+  overflow: auto;
+  border: 1px solid var(--ds-color-border-subtle);
+  border-radius: var(--ds-radius-panel);
+  background: var(--ds-color-surface-raised);
+  box-shadow: var(--ds-shadow-static);
+  color: var(--ds-color-text-default);
+  font-family: var(--ds-font-family-ui);
+}
+
+.ds-data-table__header,
+.ds-data-table__row {
+  min-block-size: var(--ds-row-step);
+  border-block-end: 1px solid var(--ds-color-border-subtle);
+}
+
+.ds-data-table__header {
+  background: var(--ds-color-surface);
+  color: var(--ds-color-text-muted);
+  font-size: var(--ds-font-size-ui);
+  font-weight: var(--ds-font-weight-control);
+}
+
+.ds-data-table__row {
+  background: var(--ds-color-surface-raised);
+  color: var(--ds-color-text-default);
+  font-size: var(--ds-font-size-ui);
+  font-weight: var(--ds-font-weight-normal);
+  transition: background-color var(--ds-motion-hover);
+}
+
+.ds-data-table__row:hover {
+  background: var(--ds-color-clickable-hover-bg);
+}
+
+.ds-data-table__row:last-child {
+  border-block-end: 0;
+}
+
+.ds-data-table__cell {
+  min-inline-size: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

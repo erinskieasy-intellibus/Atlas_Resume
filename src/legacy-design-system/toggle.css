@@ -1,0 +1,60 @@
+/* Legacy toggle control. */
+.ds-toggle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  inline-size: 44px;
+  min-block-size: 32px;
+  cursor: pointer;
+}
+
+.ds-toggle input {
+  position: absolute;
+  inline-size: 1px;
+  block-size: 1px;
+  opacity: 0;
+}
+
+.ds-toggle__track {
+  position: relative;
+  inline-size: 34px;
+  block-size: 20px;
+  border: 1px solid var(--ds-color-border-control);
+  border-radius: 999px;
+  background: var(--ds-color-surface-muted);
+  transition:
+    background-color var(--ds-motion-hover),
+    border-color var(--ds-motion-hover),
+    opacity var(--ds-motion-hover);
+}
+
+.ds-toggle__track::after {
+  content: "";
+  position: absolute;
+  inset-block-start: 2px;
+  inset-inline-start: 2px;
+  inline-size: 14px;
+  block-size: 14px;
+  border-radius: 50%;
+  background: var(--ds-color-surface-raised);
+  box-shadow: var(--ds-shadow-static);
+  transition: transform var(--ds-motion-chevron);
+}
+
+.ds-toggle input:focus-visible + .ds-toggle__track {
+  outline: 2px solid var(--ds-color-accent);
+  outline-offset: 2px;
+}
+
+.ds-toggle input:checked + .ds-toggle__track {
+  border-color: var(--ds-color-action);
+  background: var(--ds-color-action);
+}
+
+.ds-toggle input:checked + .ds-toggle__track::after {
+  transform: translateX(14px);
+}
+
+.ds-toggle input:disabled + .ds-toggle__track {
+  opacity: 0.45;
+}
