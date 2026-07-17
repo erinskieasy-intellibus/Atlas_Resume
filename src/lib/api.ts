@@ -88,6 +88,24 @@ export interface LogoutResponse {
   ok: boolean;
 }
 
+export interface BulkImportRecord {
+  id: string;
+  job_posting_id: string;
+  status: string;
+  total_files: number;
+  uploaded_files: number;
+  completed_files: number;
+  failed_files: number;
+  created_at: string;
+  job_postings?: { title?: string } | null;
+}
+
+export interface BulkSignedUpload {
+  id: string;
+  path: string;
+  signedUrl: string;
+}
+
 export interface BigParserTestInput {
   name: string;
   email: string;
@@ -290,6 +308,33 @@ export const fetchCurrentUser = async (): Promise<AuthResponse> => {
   });
   return readJson<AuthResponse>(response);
 };
+
+export const fetchBulkImports = async (): Promise<{ imports: BulkImportRecord[] }> =>
+  readJson(await fetch("/api/admin/bulk-imports", { credentials: "same-origin" }));
+
+const bulkImportAction = async <T>(body: Record<string, unknown>): Promise<T> =>
+  readJson(await fetch("/api/admin/bulk-imports", {
+    method: "POST",
+    credentials: "same-origin",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body)
+  }));
+
+export const createBulkImport = (jobPostingId: string): Promise<{ import: BulkImportRecord }> =>
+  bulkImportAction({ action: "create", jobPostingId });
+
+export const signBulkUploads = (
+  importId: string,
+  files: File[]
+): Promise<{ uploads: BulkSignedUpload[] }> =>
+  bulkImportAction({
+    action: "sign",
+    importId,
+    files: files.map((file) => ({ name: file.name, type: file.type, size: file.size }))
+  });
+
+export const markBulkUploadsComplete = (importId: string, ids: string[]): Promise<{ ok: true }> =>
+  bulkImportAction({ action: "uploaded", importId, files: ids });
 
 export const fetchIntakeVerification = async (jobPostingId: string): Promise<IntakeVerificationResponse> => {
   const params = new URLSearchParams({ jobId: jobPostingId });

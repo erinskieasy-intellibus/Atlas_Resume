@@ -11,7 +11,7 @@ import {
 } from "../../shared/fieldConfig.js";
 import { getOpenAIConfig } from "./env.js";
 
-const candidateJsonSchema = {
+export const candidateJsonSchema = {
   type: "object",
   additionalProperties: false,
   required: [
@@ -120,7 +120,7 @@ const candidateJsonSchema = {
   }
 } as const;
 
-const extractTextFromResponse = (payload: Record<string, unknown>): string => {
+export const extractTextFromResponse = (payload: Record<string, unknown>): string => {
   if (typeof payload.output_text === "string") {
     return payload.output_text;
   }
@@ -145,47 +145,46 @@ const extractTextFromResponse = (payload: Record<string, unknown>): string => {
   throw new Error("OpenAI response did not include JSON text.");
 };
 
+export const buildCandidateExtractionRequest = (
+  resumeText: string,
+  fileName: string,
+  fieldConfig: ResumeFieldConfig[] = DEFAULT_FIELD_CONFIG
+) => ({
+  model: getOpenAIConfig().extractionModel,
+  input: [
+    {
+      role: "system",
+      content: [
+        "You extract resume data for a recruiting database.",
+        "Return only factual details visible in the resume.",
+        "Use empty strings or empty arrays when data is missing.",
+        "Do not infer protected class attributes.",
+        fieldConfigInstruction(fieldConfig)
+      ].join("\n")
+    },
+    { role: "user", content: `File name: ${fileName}\n\nResume text:\n${resumeText.slice(0, 42000)}` }
+  ],
+  text: { format: { type: "json_schema", name: "candidate_profile", schema: candidateJsonSchema, strict: true } }
+});
+
+export const parseCandidateExtractionResponse = (
+  payload: Record<string, unknown>,
+  fieldConfig: ResumeFieldConfig[] = DEFAULT_FIELD_CONFIG
+) => applyFieldConfigToProfile(normalizeCandidateProfile(JSON.parse(extractTextFromResponse(payload))), fieldConfig);
+
 export const extractCandidateProfile = async (
   resumeText: string,
   fileName: string,
   fieldConfig: ResumeFieldConfig[] = DEFAULT_FIELD_CONFIG
 ): Promise<CandidateProfile> => {
   const config = getOpenAIConfig();
-  const extractionSettings = fieldConfigInstruction(fieldConfig);
-
   const response = await fetch("https://api.openai.com/v1/responses", {
     method: "POST",
     headers: {
       Authorization: `Bearer ${config.apiKey}`,
       "Content-Type": "application/json"
     },
-    body: JSON.stringify({
-      model: config.extractionModel,
-      input: [
-        {
-          role: "system",
-          content: [
-            "You extract resume data for a recruiting database.",
-            "Return only factual details visible in the resume.",
-            "Use empty strings or empty arrays when data is missing.",
-            "Do not infer protected class attributes.",
-            extractionSettings
-          ].join("\n")
-        },
-        {
-          role: "user",
-          content: `File name: ${fileName}\n\nResume text:\n${resumeText.slice(0, 42000)}`
-        }
-      ],
-      text: {
-        format: {
-          type: "json_schema",
-          name: "candidate_profile",
-          schema: candidateJsonSchema,
-          strict: true
-        }
-      }
-    })
+    body: JSON.stringify(buildCandidateExtractionRequest(resumeText, fileName, fieldConfig))
   });
 
   if (!response.ok) {
@@ -194,8 +193,7 @@ export const extractCandidateProfile = async (
   }
 
   const payload = (await response.json()) as Record<string, unknown>;
-  const text = extractTextFromResponse(payload);
-  return applyFieldConfigToProfile(normalizeCandidateProfile(JSON.parse(text)), fieldConfig);
+  return parseCandidateExtractionResponse(payload, fieldConfig);
 };
 
 export const createEmbedding = async (input: string): Promise<number[]> => {

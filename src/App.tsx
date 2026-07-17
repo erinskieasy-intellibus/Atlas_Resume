@@ -35,6 +35,7 @@ import {
   X
 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { BulkImportPanel } from "./BulkImportPanel";
 import {
   SENIORITY_OPTIONS,
   type CandidateExperience,
@@ -93,12 +94,11 @@ import {
 } from "./lib/api";
 
 type AppTab = "intake" | "review" | "search" | "admin";
-type AdminView = "setup" | "bigparser";
+type AdminView = "setup" | "bulk" | "bigparser";
 type AsyncStatus = "idle" | "working" | "done" | "error";
 type AuthStatus = "loading" | "anonymous" | "authenticated";
 type LoginIntent = "continue" | "another" | "create";
 type ActivityStatus = Exclude<AsyncStatus, "idle">;
-type PipelineStageStatus = "pending" | "active" | "done" | "error";
 
 interface ActivityEvent {
   id: number;
@@ -109,12 +109,6 @@ interface ActivityEvent {
   phase?: string;
   statusCode?: number;
   timestamp: string;
-}
-
-interface PipelineStage {
-  title: string;
-  body: string;
-  status: PipelineStageStatus;
 }
 
 interface PaletteCommand {
@@ -279,6 +273,13 @@ const formatBytes = (bytes: number) => {
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 };
 
+const formatJobDate = (value: string) =>
+  new Intl.DateTimeFormat("en", {
+    month: "short",
+    day: "numeric",
+    year: "numeric"
+  }).format(new Date(value));
+
 const acceptedResumeTypes = [
   "application/pdf",
   "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
@@ -298,7 +299,7 @@ const isAllowedResumeFile = (file: File) => {
 };
 
 const tabLabels: Record<AppTab, string> = {
-  intake: "Resume Intake",
+  intake: "Jobs",
   review: "Candidate Review",
   search: "Semantic Search",
   admin: "Admin Console"
@@ -556,26 +557,6 @@ const ActivityIcon = ({ status }: { status: ActivityStatus }) => {
   if (status === "working") return <Loader2 className="spin" size={16} />;
   if (status === "done") return <CheckCircle2 size={16} />;
   return <AlertCircle size={16} />;
-};
-
-const ActivityNotice = ({ event }: { event: ActivityEvent | null }) => {
-  if (!event) return null;
-
-  return (
-    <div
-      className={`activity-notice ds-notice activity-${event.status} ds-notice--${
-        event.status === "done" ? "success" : event.status === "error" ? "danger" : "working"
-      }`}
-      role={event.status === "error" ? "alert" : "status"}
-    >
-      <ActivityIcon status={event.status} />
-      <div>
-        <strong>{event.action}</strong>
-        <span>{event.message}</span>
-        {event.detail && <small>{event.detail}</small>}
-      </div>
-    </div>
-  );
 };
 
 const InlineLoader = ({ label, detail }: { label: string; detail: string }) => (
@@ -894,37 +875,10 @@ const AdminGate = ({ onBack }: { onBack: () => void }) => (
       <p>Your account is signed in, but the admin flag is off for this user.</p>
       <button className="secondary-action ds-button" type="button" onClick={onBack}>
         <ChevronLeft size={16} />
-        <span>Back to intake</span>
+        <span>Back to jobs</span>
       </button>
     </div>
   </section>
-);
-
-const PipelineStatusIcon = ({ status }: { status: PipelineStageStatus }) => {
-  if (status === "active") return <Loader2 className="spin" size={16} />;
-  if (status === "done") return <CheckCircle2 size={16} />;
-  if (status === "error") return <AlertCircle size={16} />;
-  return <span className="stage-dot" />;
-};
-
-const PipelineStages = ({ stages }: { stages: PipelineStage[] }) => (
-  <ol className="pipeline-list ds-icon-list" aria-label="Resume processing pipeline">
-    {stages.map((stage) => (
-      <li
-        className={`pipeline-stage ds-list-row stage-${stage.status}`}
-        key={stage.title}
-        aria-current={stage.status === "active" ? "step" : undefined}
-      >
-        <span className="stage-icon">
-          <PipelineStatusIcon status={stage.status} />
-        </span>
-        <div>
-          <strong>{stage.title}</strong>
-          <span>{stage.body}</span>
-        </div>
-      </li>
-    ))}
-  </ol>
 );
 
 const CandidateDetailPanel = ({
@@ -1104,6 +1058,7 @@ function App() {
   const [editingJobId, setEditingJobId] = useState<string | null>(null);
   const [searchJobPostingId, setSearchJobPostingId] = useState("");
   const [activeIntakeJob, setActiveIntakeJob] = useState<JobPosting | null>(null);
+  const [expandedJobId, setExpandedJobId] = useState<string | null>(null);
   const [intakeJobStatus, setIntakeJobStatus] = useState<AsyncStatus>("idle");
   const [bigParserStatus, setBigParserStatus] = useState<AsyncStatus>("idle");
   const [bigParserRows, setBigParserRows] = useState<BigParserTestRow[]>([]);
@@ -1169,54 +1124,6 @@ function App() {
   const getBigParserColumnName = (columnId: string, fallback: string) =>
     bigParserDataDictionary.find((column) => column.id === columnId)?.name || fallback;
   const currentResumeName = uploadFile?.name || reviewFile?.name || savedCandidate?.resume_file_name || "";
-  const pipelineStages = useMemo<PipelineStage[]>(() => {
-    const hasResume = Boolean(uploadFile || reviewFile || savedCandidate);
-    const hasProfile = Boolean(profile.fullName || profile.summary || profile.skills.length || profile.experience.length);
-    const extractionComplete = extractStatus === "done" || hasProfile || saveStatus === "working" || saveStatus === "done";
-    const extractPhase = extractStatus === "error" ? currentActivity?.phase : undefined;
-    const savePhase = saveStatus === "error" ? currentActivity?.phase : undefined;
-    const parsingError =
-      extractStatus === "error" && (!extractPhase || extractPhase === "resume_parse" || extractPhase === "request_form");
-    const mappingError = extractStatus === "error" && !parsingError;
-    const storageError =
-      saveStatus === "error" && (!savePhase || savePhase === "supabase_upload" || savePhase === "candidate_insert");
-    const embeddingError = saveStatus === "error" && !storageError;
-
-    return [
-      {
-        title: "Resume received",
-        body: currentResumeName || "Waiting for an uploaded PDF, DOCX, TXT, or Markdown file.",
-        status: hasResume ? "done" : "active"
-      },
-      {
-        title: "Parsing resume text",
-        body: "The serverless API extracts text before anything is sent to OpenAI.",
-        status: parsingError ? "error" : extractStatus === "working" ? "active" : extractionComplete ? "done" : "pending"
-      },
-      {
-        title: "Mapping candidate details",
-        body: "OpenAI maps extracted text into roles, skills, management scope, and notes.",
-        status: mappingError ? "error" : extractStatus === "working" ? "active" : extractionComplete ? "done" : "pending"
-      },
-      {
-        title: "Review extracted profile",
-        body: "The reviewer confirms or corrects the profile before storage.",
-        status: saveStatus === "working" || saveStatus === "done" ? "done" : extractionComplete ? "active" : "pending"
-      },
-      {
-        title: "Storing file and profile",
-        body: "Supabase stores the original resume and structured candidate record.",
-        status: storageError ? "error" : saveStatus === "working" ? "active" : saveStatus === "done" ? "done" : "pending"
-      },
-      {
-        title: "Embedding and indexing",
-        body: "OpenAI creates the search vector, then Supabase indexes it for semantic search.",
-        status: embeddingError ? "error" : saveStatus === "working" ? "active" : saveStatus === "done" ? "done" : "pending"
-      }
-    ];
-  }, [currentActivity?.phase, currentResumeName, extractStatus, profile, reviewFile, savedCandidate, saveStatus, uploadFile]);
-  const visibleActivity =
-    currentActivity?.action === "Job context" && currentActivity.status === "done" ? null : currentActivity;
 
   const recordActivity = (
     action: string,
@@ -1940,6 +1847,29 @@ function App() {
     if (fileInputRef.current) fileInputRef.current.value = "";
   };
 
+  const resetIntakeApplication = () => {
+    uploadRootRef.current?.dsUpload?.reset();
+    setUploadFile(null);
+    setReviewFile(null);
+    setProfile(emptyCandidateProfile());
+    setExtractStatus("idle");
+    setSaveStatus("idle");
+    if (fileInputRef.current) fileInputRef.current.value = "";
+  };
+
+  const startEasyApply = (job: JobPosting) => {
+    resetIntakeApplication();
+    setActiveIntakeJob(job);
+    setExpandedJobId(job.id);
+    recordActivity("Job context", "done", `Easy Apply opened for ${job.title}.`);
+  };
+
+  const returnToOpenJobs = () => {
+    resetIntakeApplication();
+    setActiveIntakeJob(null);
+    recordActivity("Job context", "done", "Returned to open positions.");
+  };
+
   useEffect(() => {
     if (activeTab !== "intake" || !uploadRootRef.current) return;
 
@@ -2242,8 +2172,8 @@ function App() {
                 aria-current={activeTab === "intake" ? "page" : undefined}
                 onClick={() => setActiveTab("intake")}
               >
-                <UploadCloud className="ds-side-icon" aria-hidden="true" />
-                <span className="ds-side-item-label">Intake</span>
+                <BriefcaseBusiness className="ds-side-icon" aria-hidden="true" />
+                <span className="ds-side-item-label">Jobs</span>
               </button>
               <button
                 className={`ds-side-item ${activeTab === "review" ? "is-active" : ""}`}
@@ -2319,6 +2249,18 @@ function App() {
                       }}
                     >
                       <span className="ds-side-subitem-label">Recruiting setup</span>
+                    </button>
+                    <button
+                      className={`ds-side-subitem ${adminView === "bulk" ? "is-active" : ""}`}
+                      type="button"
+                      aria-current={activeTab === "admin" && adminView === "bulk" ? "page" : undefined}
+                      onClick={() => {
+                        setActiveTab("admin");
+                        setAdminView("bulk");
+                        setAdminMenuExpanded(true);
+                      }}
+                    >
+                      <span className="ds-side-subitem-label">Bulk Import</span>
                     </button>
                     <button
                       className={`ds-side-subitem ${adminView === "bigparser" ? "is-active" : ""}`}
@@ -2454,7 +2396,7 @@ function App() {
             </div>
           </header>
 
-          <section className="command-bar ds-bar" aria-label="Workspace actions">
+          {activeTab !== "intake" && <section className="command-bar ds-bar" aria-label="Workspace actions">
             <label className="global-search ds-control-shell">
               <Search size={16} />
               <input
@@ -2484,125 +2426,177 @@ function App() {
               <span>Add Resume</span>
               <ChevronRight size={16} />
             </button>
-          </section>
-
-          <ActivityNotice event={visibleActivity} />
+          </section>}
 
           {activeTab === "intake" && !activeIntakeJob && isAuthenticated && (
-            <section className="panel-grid">
-              <div className="panel main-panel ds-panel">
-                <div className="panel-heading ds-panel__header">
-                  <div>
-                    <span className="eyebrow ds-eyebrow">Step 1</span>
-                    <h2>Choose job posting</h2>
-                  </div>
-                  <BriefcaseBusiness size={20} />
-                </div>
+            <section className="ds-jobs-view" aria-labelledby="open-jobs-heading">
+              <div className="ds-jobs">
+                <div className="ds-jobs__browse is-visible">
+                  <header className="ds-jobs__page-header">
+                    <span className="ds-jobs__eyebrow">Careers</span>
+                    <h1 className="ds-jobs__heading" id="open-jobs-heading">Open positions</h1>
+                    <p className="ds-jobs__lede">
+                      Explore current opportunities, review the role, and apply with your resume.
+                    </p>
+                  </header>
 
-                {jobsStatus === "working" && (
-                  <InlineLoader label="Loading jobs" detail="Finding open job postings for this intake." />
-                )}
-
-                <div className="job-picker-list">
-                  {jobsStatus !== "working" && openJobs.length === 0 && (
-                    <EmptyState title="No open jobs" body="Open a job posting in Admin Console before submitting resumes." />
-                  )}
-                  {openJobs.map((job) => (
-                    <button
-                      className="job-picker-row ds-list-row"
-                      key={job.id}
-                      type="button"
-                      onClick={() => {
-                        setActiveIntakeJob(job);
-                        recordActivity("Job context", "done", `Resume intake linked to ${job.title}.`);
-                      }}
-                    >
-                      <div>
-                        <strong>{job.title}</strong>
-                        <span>{job.shortDescription || "No description stored."}</span>
+                  <div className="ds-jobs__list" aria-live="polite">
+                    {jobsStatus === "working" && (
+                      <div className="atlas-jobs-state">
+                        <InlineLoader label="Loading open positions" detail="Finding the latest available roles." />
                       </div>
-                      <ChevronRight size={16} />
-                    </button>
-                  ))}
-                </div>
-              </div>
+                    )}
 
-              <div className="panel ds-panel">
-                <div className="panel-heading ds-panel__header">
-                  <div>
-                    <span className="eyebrow ds-eyebrow">Pipeline</span>
-                    <h2>Resume processing stages</h2>
+                    {jobsStatus === "error" && (
+                      <div className="atlas-jobs-state" role="alert">
+                        <AlertCircle aria-hidden="true" />
+                        <div>
+                          <strong>Open positions could not be loaded</strong>
+                          <span>{currentActivity?.message || "Try again shortly."}</span>
+                        </div>
+                      </div>
+                    )}
+
+                    {jobsStatus === "done" && openJobs.length === 0 && (
+                      <div className="atlas-jobs-state">
+                        <BriefcaseBusiness aria-hidden="true" />
+                        <div>
+                          <strong>No open positions</strong>
+                          <span>There are no roles accepting applications right now.</span>
+                        </div>
+                      </div>
+                    )}
+
+                    {openJobs.map((job) => {
+                      const expanded = expandedJobId === job.id;
+                      const detailsId = `job-details-${job.id}`;
+
+                      return (
+                        <article className={`ds-job ${expanded ? "is-expanded" : ""}`} data-job key={job.id}>
+                          <div className="ds-job__row">
+                            <button
+                              className="ds-job__summary"
+                              type="button"
+                              data-job-toggle
+                              aria-expanded={expanded}
+                              aria-controls={detailsId}
+                              onClick={() => setExpandedJobId(expanded ? null : job.id)}
+                            >
+                              <span className="ds-job__primary">
+                                <strong className="ds-job__title">{job.title}</strong>
+                                <span className="ds-job__team">Applications open</span>
+                              </span>
+                              <span className="ds-job__summary-copy">
+                                {job.shortDescription || "View the role and apply with your resume."}
+                              </span>
+                              <span className="ds-job__chevron" aria-hidden="true" />
+                            </button>
+                            <button
+                              className="ds-job__apply-pill ds-pill"
+                              type="button"
+                              data-job-apply
+                              aria-label={`Easy Apply for ${job.title}`}
+                              onClick={() => startEasyApply(job)}
+                            >
+                              <span className="ds-pill__icon" aria-hidden="true"><ChevronRight /></span>
+                              <span>Easy Apply</span>
+                            </button>
+                          </div>
+
+                          <div className="ds-job__details" id={detailsId} aria-hidden={!expanded}>
+                            <div className="ds-job__details-inner">
+                              <div className="ds-job__expanded-copy">
+                                <h2>About this role</h2>
+                                <p>{job.shortDescription || "Full role details are available during the application process."}</p>
+                              </div>
+                              <dl className="ds-job__meta-grid">
+                                <div><dt>Status</dt><dd>Open</dd></div>
+                                <div><dt>Posted</dt><dd>{formatJobDate(job.createdAt)}</dd></div>
+                              </dl>
+                              <div className="ds-job__details-action">
+                                <button
+                                  className="ds-job__apply-pill ds-pill"
+                                  type="button"
+                                  data-job-apply
+                                  tabIndex={expanded ? 0 : -1}
+                                  onClick={() => startEasyApply(job)}
+                                >
+                                  <span className="ds-pill__icon" aria-hidden="true"><ChevronRight /></span>
+                                  <span>Easy Apply</span>
+                                </button>
+                              </div>
+                            </div>
+                          </div>
+                        </article>
+                      );
+                    })}
                   </div>
                 </div>
-                <PipelineStages stages={pipelineStages} />
               </div>
             </section>
           )}
 
           {activeTab === "intake" && activeIntakeJob && (
-            <section className="panel-grid">
-              <div className="panel main-panel ds-panel">
-                <div className="panel-heading ds-panel__header">
-                  <div>
-                    <span className="eyebrow ds-eyebrow">Step 1</span>
-                    <h2>Upload resume</h2>
-                  </div>
-                  <FileText size={20} />
-                </div>
+            <section className="ds-jobs-view" aria-labelledby="easy-apply-heading">
+              <div className="ds-jobs">
+                <div className="ds-jobs__application is-visible">
+                  {isAuthenticated && (
+                    <button className="ds-jobs__back ds-button" type="button" data-jobs-back onClick={returnToOpenJobs}>
+                      <ChevronLeft aria-hidden="true" />
+                      <span>Back to open positions</span>
+                    </button>
+                  )}
 
-                {intakeJobStatus === "working" && (
-                  <InlineLoader label="Loading job context" detail="Reading the posting attached to this application link." />
-                )}
+                  <header className="ds-jobs__application-header">
+                    <span className="ds-jobs__eyebrow">Easy Apply</span>
+                    <h1 className="ds-jobs__heading" id="easy-apply-heading">{activeIntakeJob.title}</h1>
+                    <p className="ds-jobs__lede">Review the opportunity and continue with your resume.</p>
+                  </header>
 
-                {activeIntakeJob && (
-                  <div className="job-context-banner ds-detail-card">
-                    <BriefcaseBusiness size={16} />
-                    <div>
-                      <span className="eyebrow ds-eyebrow">Applying for</span>
-                      <strong>{activeIntakeJob.title}</strong>
-                      <p>{activeIntakeJob.shortDescription || "No short description is stored for this job yet."}</p>
+                  <div className="ds-jobs__application-grid">
+                    <article className="ds-jobs__selected-job">
+                      <div className="ds-jobs__selected-description">
+                        <h2>About this role</h2>
+                        <p>
+                          {activeIntakeJob.shortDescription ||
+                            "Full role details are available from the original job posting."}
+                        </p>
+                      </div>
+
+                      <dl className="ds-job__meta-grid">
+                        <div><dt>Status</dt><dd>Open</dd></div>
+                        <div><dt>Posted</dt><dd>{formatJobDate(activeIntakeJob.createdAt)}</dd></div>
+                      </dl>
+
                       {activeIntakeJob.externalPostUrl && (
-                        <a href={activeIntakeJob.externalPostUrl} target="_blank" rel="noreferrer">
-                          <ExternalLink size={14} />
-                          <span>View original post</span>
+                        <a
+                          className="atlas-job-post-link ds-button"
+                          href={activeIntakeJob.externalPostUrl}
+                          target="_blank"
+                          rel="noreferrer"
+                        >
+                          <ExternalLink aria-hidden="true" />
+                          <span>View original posting</span>
                         </a>
                       )}
-                      {isAuthenticated && !new URLSearchParams(window.location.search).get("jobId") && (
-                        <button
-                          className="inline-link-button ds-button"
-                          type="button"
-                          onClick={() => {
-                            setActiveIntakeJob(null);
-                            setUploadFile(null);
-                            setReviewFile(null);
-                            setProfile(emptyCandidateProfile());
-                            setExtractStatus("idle");
-                            setSaveStatus("idle");
-                          }}
-                        >
-                          <ChevronLeft size={14} />
-                          <span>Choose another job</span>
-                        </button>
-                      )}
-                    </div>
-                  </div>
-                )}
+                    </article>
 
+                    <div className="ds-jobs__upload-column">
                 <section
-                  className={`ds-upload atlas-upload ${uploadFile ? "has-file" : ""} ${
+                  className={`ds-upload ds-jobs__upload atlas-easy-apply-upload ${uploadFile ? "has-file" : ""} ${
                     extractStatus === "working" ? "is-uploading" : ""
                   }`}
                   aria-labelledby="atlas-upload-title"
                   data-ds-upload
                   data-upload-state={extractStatus === "working" ? "uploading" : uploadFile ? "selected" : "idle"}
-                  data-submit-label="Extract candidate profile"
-                  data-uploading-label="Extracting..."
-                  data-success-label="Extraction complete"
+                  data-submit-label="Continue with resume"
+                  data-uploading-label="Reading resume..."
+                  data-success-label="Resume ready"
                   ref={uploadRootRef}
                 >
-                  <h3 className="ds-upload__title" id="atlas-upload-title">Upload your resume</h3>
+                  <h2 className="ds-upload__title" id="atlas-upload-title">Apply with your resume</h2>
                   <p className="ds-upload__description">
-                    Add the resume that should be extracted for {activeIntakeJob.title}.
+                    Add the resume you want to use for {activeIntakeJob.title}.
                   </p>
 
                   <button
@@ -2668,21 +2662,28 @@ function App() {
                         data-ds-upload-submit
                         disabled={extractStatus === "working" || !uploadFile || (requiresCaptcha && !intakeVerified)}
                       >
-                        {extractStatus === "working" ? "Extracting..." : "Extract candidate profile"}
+                        {extractStatus === "working" ? "Reading resume..." : "Continue with resume"}
                       </button>
                     </div>
                   </div>
                 </section>
-              </div>
 
-              <div className="panel ds-panel">
-                <div className="panel-heading ds-panel__header">
-                  <div>
-                    <span className="eyebrow ds-eyebrow">Pipeline</span>
-                    <h2>Resume processing stages</h2>
+                      {extractStatus === "error" && currentActivity && (
+                        <div className="atlas-easy-apply-error ds-notice ds-notice--danger" role="alert">
+                          <AlertCircle aria-hidden="true" />
+                          <div>
+                            <strong>We could not continue with this resume</strong>
+                            <span>{currentActivity.message}</span>
+                          </div>
+                        </div>
+                      )}
+
+                      <p className="ds-jobs__privacy-note">
+                        Your resume stays linked to this position throughout the review process.
+                      </p>
+                    </div>
                   </div>
                 </div>
-                <PipelineStages stages={pipelineStages} />
               </div>
             </section>
           )}
@@ -3144,10 +3145,12 @@ function App() {
                 <div className="panel-heading ds-panel__header">
                   <div>
                     <span className="eyebrow ds-eyebrow">Admin</span>
-                    <h2>{adminView === "bigparser" ? "BigParser Test" : "Recruiting setup"}</h2>
+                    <h2>{adminView === "bigparser" ? "BigParser Test" : adminView === "bulk" ? "Bulk Import" : "Recruiting setup"}</h2>
                   </div>
-                  {adminView === "bigparser" ? <Database size={20} /> : <Settings size={20} />}
+                  {adminView === "bigparser" ? <Database size={20} /> : adminView === "bulk" ? <UploadCloud size={20} /> : <Settings size={20} />}
                 </div>
+
+                {adminView === "bulk" && <BulkImportPanel jobs={jobs} />}
 
                 {adminView === "setup" && (
                   <>

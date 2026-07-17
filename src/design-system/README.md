@@ -12,6 +12,18 @@ Use the full bundle:
 
 Or import only the needed component CSS. Component files import their required tokens.
 
+## Component Contracts
+
+The design system includes a component contract suite and a matching Components page. Every tested component has one labeled specimen in the page's three-column grid, and the suite enforces that tests and specimens remain synchronized.
+
+At the end of every code turn that changes interface code, after implementation is complete and before handing work back to the user, run:
+
+```powershell
+npm run test:contracts
+```
+
+Fix any contract failure and rerun until the suite passes. When a new component contract is added, add its specimen to the Components page using the same contract id. Components without a contract are intentionally ignored. Full maintenance instructions live in `tests/README.md` and `AGENTS.md`.
+
 ## Foundation
 
 The system is intentionally quiet: black, white, near-white, gray, thin borders, and restrained blue only for primary actions.
@@ -64,6 +76,10 @@ After authentication, the approved identity handoff is `.ds-side-account` inside
 
 Upload surfaces use the shared panel radius, control border, static shadow, typography hierarchy, button treatment, hover behavior, and smooth motion. The uploaded-file row uses 14px/500 primary text and secondary metadata styling. Simulation is opt-in through `data-ds-upload-demo`; production integrations handle the cancelable `ds-upload:submit` event and control progress through the component API.
 
+## Jobs
+
+`jobs/jobs.css` defines the job-list, inline-details, and focused Easy Apply presentation. It reuses the shared button and upload contracts, keeps one expanded listing at a time, and uses responsive normal-flow layouts instead of fixed page coordinates. Application state belongs to the consuming app; the static showcase behavior is reference-only.
+
 ## Buttons
 
 Buttons are part of the same rhythm as menus.
@@ -109,6 +125,10 @@ Dropdown and filter hover is a two-part rule: the trigger clarifies its surface 
 ## Pills
 
 All pills must conform fully to the pill primitive. Pills are compact outlined capsules with no shadow. Text uses the system dark gray at `14px` and `400`. Leading icons always sit in an `18px` dark-gray circle with white `1.5px` linework, and the icon-to-text gap uses the shared `5px` standard. Role labels, status labels, table tags, and selected entities should not create one-off badge styles.
+
+## Tables
+
+`table/table.css` defines the portable table surface. Tables use native table semantics, `16px` horizontal and `12px` vertical cell padding, standard paired typography, subtle row separators, the shared panel radius and static shadow, and `.ds-pill` for compact status values.
 
 ## Icon Lists
 

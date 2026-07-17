@@ -582,28 +582,16 @@ a:focus-visible {
 
 /* Intake and workflow */
 
-.job-picker-list {
-  display: grid;
-}
-
-.job-picker-row,
 .job-row {
   grid-template-columns: minmax(0, 1fr) auto;
   gap: 12px;
   inline-size: 100%;
 }
 
-.job-picker-row {
-  min-block-size: 64px;
-}
-
-.job-picker-row > div,
 .job-row > div {
   min-inline-size: 0;
 }
 
-.job-picker-row strong,
-.job-picker-row span,
 .job-row strong,
 .job-row span {
   display: block;
@@ -612,25 +600,16 @@ a:focus-visible {
   white-space: nowrap;
 }
 
-.job-picker-row strong,
 .job-row strong {
   color: var(--ds-color-text-default);
   font-size: var(--ds-font-size-ui);
   font-weight: var(--ds-font-weight-control);
 }
 
-.job-picker-row span,
 .job-row span {
   color: var(--ds-color-text-muted);
   font-size: var(--ds-font-size-ui);
   font-weight: var(--ds-font-weight-normal);
-}
-
-.job-picker-row svg {
-  inline-size: var(--ds-icon-size);
-  block-size: var(--ds-icon-size);
-  color: var(--ds-color-icon-default);
-  stroke-width: var(--ds-icon-stroke-width);
 }
 
 .job-row em {
@@ -691,11 +670,7 @@ a:focus-visible {
   margin-block-start: 8px;
 }
 
-.atlas-upload {
-  margin: 12px;
-}
-
-.atlas-upload .ds-upload__submit {
+.atlas-easy-apply-upload .ds-upload__submit {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -703,9 +678,63 @@ a:focus-visible {
   white-space: nowrap;
 }
 
-.atlas-upload.is-uploading .atlas-extraction-progress {
+.atlas-easy-apply-upload.is-uploading .atlas-extraction-progress {
   inline-size: 42%;
   animation: extraction-progress 1.1s ease-in-out infinite;
+}
+
+.atlas-jobs-state {
+  display: grid;
+  grid-template-columns: var(--ds-icon-size) minmax(0, 1fr);
+  align-items: start;
+  gap: 10px;
+  min-block-size: 88px;
+  padding: 22px 16px;
+  color: var(--ds-color-text-muted);
+}
+
+.atlas-jobs-state > svg {
+  inline-size: var(--ds-icon-size);
+  block-size: var(--ds-icon-size);
+  stroke-width: var(--ds-icon-stroke-width);
+}
+
+.atlas-jobs-state > div:not(.inline-loader),
+.atlas-easy-apply-error > div {
+  display: grid;
+  min-inline-size: 0;
+  gap: 2px;
+}
+
+.atlas-jobs-state strong,
+.atlas-easy-apply-error strong {
+  color: var(--ds-color-text-default);
+  font-weight: var(--ds-font-weight-control);
+}
+
+.atlas-jobs-state span,
+.atlas-easy-apply-error span {
+  color: var(--ds-color-text-muted);
+}
+
+.atlas-jobs-state .inline-loader {
+  grid-column: 1 / -1;
+  margin: 0;
+}
+
+.atlas-job-post-link {
+  margin-block-start: var(--ds-page-section-gap);
+}
+
+.atlas-job-post-link svg {
+  inline-size: var(--ds-icon-size);
+  block-size: var(--ds-icon-size);
+  stroke-width: var(--ds-icon-stroke-width);
+}
+
+.atlas-easy-apply-error {
+  grid-template-columns: var(--ds-icon-size) minmax(0, 1fr);
+  margin-block-start: 12px;
 }
 
 .atlas-intake-verification {
@@ -741,100 +770,6 @@ a:focus-visible {
 
 .turnstile-container {
   min-block-size: 65px;
-}
-
-.pipeline-list {
-  gap: 0;
-}
-
-.pipeline-stage {
-  position: relative;
-  grid-template-columns: 24px minmax(0, 1fr);
-  gap: 10px;
-  min-block-size: 56px;
-  overflow: hidden;
-}
-
-.pipeline-stage::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-}
-
-.pipeline-stage.stage-active::after {
-  background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--ds-color-accent) 8%, transparent), transparent);
-  animation: stage-sweep 1.25s ease-in-out infinite;
-}
-
-.stage-icon {
-  position: relative;
-  z-index: 1;
-  display: inline-grid;
-  place-items: center;
-  inline-size: 22px;
-  block-size: 22px;
-  border: 1px solid var(--ds-color-border-control);
-  border-radius: 50%;
-  background: var(--ds-color-surface-raised);
-  color: var(--ds-color-icon-muted);
-}
-
-.stage-icon svg {
-  inline-size: 14px;
-  block-size: 14px;
-  stroke-width: var(--ds-icon-stroke-width);
-}
-
-.stage-dot {
-  inline-size: 6px;
-  block-size: 6px;
-  border-radius: 50%;
-  background: var(--ds-color-icon-muted);
-}
-
-.pipeline-stage > div {
-  position: relative;
-  z-index: 1;
-  display: grid;
-  min-inline-size: 0;
-}
-
-.pipeline-stage strong,
-.pipeline-stage span {
-  font-size: var(--ds-font-size-ui);
-  line-height: var(--ds-line-height-ui);
-}
-
-.pipeline-stage strong {
-  color: var(--ds-color-text-default);
-  font-weight: var(--ds-font-weight-control);
-}
-
-.pipeline-stage span {
-  color: var(--ds-color-text-muted);
-  font-weight: var(--ds-font-weight-normal);
-}
-
-.pipeline-stage.stage-active {
-  background: var(--ds-color-accent-surface);
-}
-
-.pipeline-stage.stage-active .stage-icon {
-  border-color: var(--ds-color-accent-subtle-border);
-  color: var(--ds-color-accent);
-}
-
-.pipeline-stage.stage-done .stage-icon {
-  border-color: var(--ds-color-success-border);
-  color: var(--ds-color-success);
-  background: var(--ds-color-success-surface);
-}
-
-.pipeline-stage.stage-error .stage-icon {
-  border-color: var(--ds-color-danger-border);
-  color: var(--ds-color-danger);
-  background: var(--ds-color-danger-surface);
 }
 
 /* Forms and review */
@@ -1346,16 +1281,6 @@ a:focus-visible {
   }
 }
 
-@keyframes stage-sweep {
-  from {
-    transform: translateX(-100%);
-  }
-
-  to {
-    transform: translateX(100%);
-  }
-}
-
 @keyframes extraction-progress {
   0% {
     transform: translateX(-115%);
@@ -1492,13 +1417,13 @@ a:focus-visible {
 }
 
 @media (max-width: 420px) {
-  .atlas-upload .ds-upload__actions {
+  .atlas-easy-apply-upload .ds-upload__actions {
     flex-direction: column-reverse;
     align-items: stretch;
   }
 
-  .atlas-upload .ds-upload__cancel,
-  .atlas-upload .ds-upload__submit {
+  .atlas-easy-apply-upload .ds-upload__cancel,
+  .atlas-easy-apply-upload .ds-upload__submit {
     inline-size: 100%;
     min-inline-size: 0;
   }
@@ -1514,3 +1439,14 @@ a:focus-visible {
     transition-duration: 1ms !important;
   }
 }
+
+.bulk-import-workspace { display: grid; gap: 18px; }
+.bulk-file-picker { min-height: 180px; border: 1px dashed var(--border-strong, #8b91a0); border-radius: 14px; display: grid; place-content: center; justify-items: center; gap: 8px; padding: 24px; text-align: center; cursor: pointer; background: color-mix(in srgb, var(--surface, #fff) 92%, #6c63ff 8%); }
+.bulk-file-picker input { position: absolute; inline-size: 1px; block-size: 1px; opacity: 0; }
+.bulk-file-picker span, .bulk-selection > span, .bulk-message { color: var(--text-muted, #687083); font-size: .88rem; }
+.bulk-selection { border: 1px solid var(--border, #dde0e7); border-radius: 14px; padding: 18px; display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.bulk-progress { height: 8px; border-radius: 999px; background: var(--surface-muted, #e8eaf0); overflow: hidden; }
+.bulk-progress i { display: block; height: 100%; background: var(--accent, #665cf6); transition: width .2s ease; }
+.bulk-file-list { display: grid; gap: 7px; max-height: 280px; overflow: auto; }
+.bulk-file-list > div { display: flex; align-items: center; justify-content: space-between; gap: 12px; font-size: .84rem; }
+.bulk-file-list span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
