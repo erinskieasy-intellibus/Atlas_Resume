@@ -98,6 +98,32 @@ export interface BulkImportRecord {
   failed_files: number;
   created_at: string;
   job_postings?: { title?: string } | null;
+  deletion_error?: string | null;
+}
+
+export interface BulkImportFileRecord {
+  id: string;
+  original_name: string;
+  relative_path: string | null;
+  size_bytes: number;
+  status: string;
+  phase: string | null;
+  error_message: string | null;
+  openai_batch_local_id: string | null;
+  candidate_id: string | null;
+  pause_requested: boolean;
+  updated_at: string;
+}
+
+export interface BulkOpenAIBatchRecord {
+  id: string;
+  openai_batch_id: string | null;
+  status: string;
+  request_count: number;
+  request_completed: number;
+  request_failed: number;
+  submitted_at: string | null;
+  completed_at: string | null;
 }
 
 export interface BulkSignedUpload {
@@ -325,16 +351,28 @@ export const createBulkImport = (jobPostingId: string): Promise<{ import: BulkIm
 
 export const signBulkUploads = (
   importId: string,
-  files: File[]
+  files: Array<{ file: File; relativePath: string }>
 ): Promise<{ uploads: BulkSignedUpload[] }> =>
   bulkImportAction({
     action: "sign",
     importId,
-    files: files.map((file) => ({ name: file.name, type: file.type, size: file.size }))
+    files: files.map(({ file, relativePath }) => ({ name: file.name, type: file.type, size: file.size, relativePath }))
   });
 
 export const markBulkUploadsComplete = (importId: string, ids: string[]): Promise<{ ok: true }> =>
   bulkImportAction({ action: "uploaded", importId, files: ids });
+
+export const controlBulkImport = (action: "pause_import" | "resume_import" | "delete_import", importId: string): Promise<{ ok: true; message?: string }> =>
+  bulkImportAction({ action, importId });
+
+export const controlBulkImportFile = (action: "pause_file" | "resume_file" | "delete_file", importId: string, fileId: string): Promise<{ ok: true }> =>
+  bulkImportAction({ action, importId, fileId });
+
+export const fetchBulkImportDetail = async (importId: string, page = 1, status = ""): Promise<{ files: BulkImportFileRecord[]; batches: BulkOpenAIBatchRecord[]; page: number; pageSize: number; total: number }> => {
+  const params = new URLSearchParams({ importId, page: String(page), pageSize: "50" });
+  if (status) params.set("status", status);
+  return readJson(await fetch(`/api/admin/bulk-imports?${params}`, { credentials: "same-origin" }));
+};
 
 export const fetchIntakeVerification = async (jobPostingId: string): Promise<IntakeVerificationResponse> => {
   const params = new URLSearchParams({ jobId: jobPostingId });

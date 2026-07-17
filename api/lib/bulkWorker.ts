@@ -19,7 +19,7 @@ export async function parseBulkFiles(limit = 6) {
   const { client, bucket } = createSupabaseAdmin();
   await client.from("bulk_import_files").update({ status: "uploaded", phase: "retry_after_expired_lease", lease_expires_at: null })
     .eq("status", "parsing").lt("lease_expires_at", new Date().toISOString());
-  const { data: pending, error } = await client.from("bulk_import_files").select("id").eq("status", "uploaded").order("created_at").limit(limit);
+  const { data: pending, error } = await client.from("bulk_import_files").select("id, bulk_imports!inner(status)").eq("status", "uploaded").in("bulk_imports.status", ["queued", "processing"]).order("created_at").limit(limit);
   if (error) throw error;
   const ids = (pending ?? []).map((row) => row.id);
   if (!ids.length) return { claimed: 0, parsed: 0, failed: 0 };
@@ -37,7 +37,10 @@ export async function parseBulkFiles(limit = 6) {
       const textPath = `bulk-text/${item.import_id}/${item.id}.txt`;
       const upload = await client.storage.from(bucket).upload(textPath, text, { contentType: "text/plain; charset=utf-8", upsert: true });
       if (upload.error) throw upload.error;
-      await client.from("bulk_import_files").update({ status: "parsed", phase: "awaiting_batch", text_path: textPath, lease_expires_at: null, error_message: null }).eq("id", item.id);
+      const { data: current } = await client.from("bulk_import_files").select("pause_requested").eq("id", item.id).single();
+      await client.from("bulk_import_files").update(current?.pause_requested
+        ? { status: "paused", paused_from_status: "parsed", pause_requested: false, phase: "paused", text_path: textPath, lease_expires_at: null, error_message: null }
+        : { status: "parsed", phase: "awaiting_batch", text_path: textPath, lease_expires_at: null, error_message: null }).eq("id", item.id);
     } catch (cause) {
       await client.from("bulk_import_files").update({ status: "failed", phase: "parse", lease_expires_at: null, error_message: cause instanceof Error ? cause.message.slice(0, 1000) : "Parse failed" }).eq("id", item.id);
       throw cause;
@@ -49,7 +52,7 @@ export async function parseBulkFiles(limit = 6) {
 export async function submitExtractionBatch(limit = 500) {
   const { client, bucket } = createSupabaseAdmin();
   const { data: rows, error } = await client.from("bulk_import_files")
-    .select("id, import_id, original_name, text_path").eq("status", "parsed").not("text_path", "is", null).order("created_at").limit(limit);
+    .select("id, import_id, original_name, text_path, bulk_imports!inner(status)").eq("status", "parsed").in("bulk_imports.status", ["queued", "processing"]).not("text_path", "is", null).order("created_at").limit(limit);
   if (error) throw error;
   if (!rows?.length) return { submitted: 0 };
   const importId = rows[0].import_id;
@@ -92,8 +95,8 @@ export async function pollExtractionBatches(limit = 5) {
   if (error) throw error;
   let ingested = 0;
   for (const stored of batches ?? []) {
-    const remote = await (await openAI(`/batches/${stored.openai_batch_id}`)).json() as { status: string; output_file_id?: string; error_file_id?: string };
-    await client.from("bulk_openai_batches").update({ status: remote.status, openai_output_file_id: remote.output_file_id || null }).eq("id", stored.id);
+    const remote = await (await openAI(`/batches/${stored.openai_batch_id}`)).json() as { status: string; output_file_id?: string; error_file_id?: string; request_counts?: { total?: number; completed?: number; failed?: number } };
+    await client.from("bulk_openai_batches").update({ status: remote.status, openai_output_file_id: remote.output_file_id || null, request_completed: remote.request_counts?.completed || 0, request_failed: remote.request_counts?.failed || 0 }).eq("id", stored.id);
     if (["failed", "expired", "cancelled"].includes(remote.status)) {
       await client.from("bulk_import_files").update({ status: "failed", phase: "openai_batch", error_message: `OpenAI batch ${remote.status}.` }).eq("openai_batch_local_id", stored.id).eq("status", "batch_submitted");
       await client.from("bulk_openai_batches").update({ status: `terminal_${remote.status}`, completed_at: new Date().toISOString() }).eq("id", stored.id);
@@ -101,6 +104,8 @@ export async function pollExtractionBatches(limit = 5) {
       continue;
     }
     if (remote.status !== "completed" || !remote.output_file_id) continue;
+    const { data: ownerImport } = await client.from("bulk_imports").select("status").eq("id", stored.import_id).single();
+    if (ownerImport?.status === "paused" || ownerImport?.status === "deleting") continue;
     const output = await (await openAI(`/files/${remote.output_file_id}/content`)).text();
     const fieldConfig = await getResumeFieldConfig();
     for (const raw of output.split(/\r?\n/).filter(Boolean)) {
@@ -115,6 +120,14 @@ export async function pollExtractionBatches(limit = 5) {
         await client.from("bulk_import_files").update({ status: "failed", phase: "batch_result", error_message: cause instanceof Error ? cause.message.slice(0, 1000) : "Invalid batch result" }).eq("id", line.custom_id);
       }
     }
+    if (remote.error_file_id) {
+      const errorOutput = await (await openAI(`/files/${remote.error_file_id}/content`)).text();
+      for (const raw of errorOutput.split(/\r?\n/).filter(Boolean)) {
+        const line = JSON.parse(raw) as BatchOutputLine;
+        if (line.custom_id) await client.from("bulk_import_files").update({ status: "failed", phase: "batch_result", error_message: line.error?.message || "OpenAI batch request failed." }).eq("id", line.custom_id).eq("status", "batch_submitted");
+      }
+    }
+    await client.from("bulk_import_files").update({ status: "failed", phase: "batch_result", error_message: "OpenAI batch returned no result for this document." }).eq("openai_batch_local_id", stored.id).eq("status", "batch_submitted");
     await client.from("bulk_openai_batches").update({ status: "ingested", completed_at: new Date().toISOString() }).eq("id", stored.id);
     await client.rpc("refresh_bulk_import_counts", { target_import_id: stored.import_id });
   }
@@ -123,7 +136,7 @@ export async function pollExtractionBatches(limit = 5) {
 
 export async function finalizeExtractedFiles(limit = 8) {
   const { client, bucket } = createSupabaseAdmin();
-  const { data: rows, error } = await client.from("bulk_import_files").select("id, import_id, original_name, object_path, mime_type, size_bytes, extracted_profile, bulk_imports(job_posting_id)").eq("status", "extracted").limit(limit);
+  const { data: rows, error } = await client.from("bulk_import_files").select("id, import_id, original_name, object_path, mime_type, size_bytes, extracted_profile, bulk_imports!inner(job_posting_id, status)").eq("status", "extracted").in("bulk_imports.status", ["queued", "processing"]).limit(limit);
   if (error) throw error;
   const ids = (rows ?? []).map((row) => row.id);
   if (!ids.length) return { finalized: 0, failed: 0 };
@@ -133,9 +146,14 @@ export async function finalizeExtractedFiles(limit = 8) {
       const profile = item.extracted_profile as CandidateProfile;
       if (!profile?.fullName) throw new Error("Extracted profile has no candidate name.");
       const embedding = await createCandidateEmbedding(profile);
+      const { data: current } = await client.from("bulk_import_files").select("pause_requested").eq("id", item.id).single();
+      if (current?.pause_requested) {
+        await client.from("bulk_import_files").update({ status: "paused", paused_from_status: "extracted", pause_requested: false, phase: "paused" }).eq("id", item.id);
+        return;
+      }
       const candidateId = randomUUID();
       const job = Array.isArray(item.bulk_imports) ? item.bulk_imports[0] : item.bulk_imports;
-      const { error: insertError } = await client.from("candidates").insert({ id: candidateId, full_name: profile.fullName, email: profile.email || null, phone: profile.phone || null, headline: profile.headline || null, current_title: profile.currentTitle || null, seniority: profile.seniority, years_experience: profile.yearsExperience, location: profile.location || null, desired_roles: profile.desiredRoles, industries: profile.industries, skills: profile.skills, management_scope: profile.managementScope, education: profile.education, certifications: profile.certifications, links: profile.links, summary: profile.summary || null, extraction_notes: profile.extractionNotes, extracted_profile: profile, search_document: buildCandidateSearchDocument(profile), embedding, resume_bucket: bucket, resume_path: item.object_path, resume_file_name: item.original_name, resume_mime_type: item.mime_type, resume_size: item.size_bytes, job_posting_id: job?.job_posting_id });
+      const { error: insertError } = await client.from("candidates").insert({ id: candidateId, source_import_id: item.import_id, full_name: profile.fullName, email: profile.email || null, phone: profile.phone || null, headline: profile.headline || null, current_title: profile.currentTitle || null, seniority: profile.seniority, years_experience: profile.yearsExperience, location: profile.location || null, desired_roles: profile.desiredRoles, industries: profile.industries, skills: profile.skills, management_scope: profile.managementScope, education: profile.education, certifications: profile.certifications, links: profile.links, summary: profile.summary || null, extraction_notes: profile.extractionNotes, extracted_profile: profile, search_document: buildCandidateSearchDocument(profile), embedding, resume_bucket: bucket, resume_path: item.object_path, resume_file_name: item.original_name, resume_mime_type: item.mime_type, resume_size: item.size_bytes, job_posting_id: job?.job_posting_id });
       if (insertError) throw insertError;
       await client.from("bulk_import_files").update({ status: "complete", phase: "complete", candidate_id: candidateId, extracted_profile: null }).eq("id", item.id);
     } catch (cause) {
@@ -144,4 +162,51 @@ export async function finalizeExtractedFiles(limit = 8) {
     } finally { await client.rpc("refresh_bulk_import_counts", { target_import_id: item.import_id }); }
   }));
   return { finalized: results.filter((r) => r.status === "fulfilled").length, failed: results.filter((r) => r.status === "rejected").length };
+}
+
+export async function cleanupDeletedImport() {
+  const { client, bucket } = createSupabaseAdmin();
+  const { data: target, error } = await client.from("bulk_imports").select("id").eq("status", "deleting").order("updated_at").limit(1).maybeSingle();
+  if (error) throw error;
+  if (!target) return { cleaned: 0 };
+  try {
+    const { data: batches, error: batchError } = await client.from("bulk_openai_batches").select("*").eq("import_id", target.id);
+    if (batchError) throw batchError;
+    let waiting = false;
+    for (const batch of batches ?? []) {
+      if (batch.openai_batch_id && ["validating", "in_progress", "finalizing", "cancelling"].includes(batch.status)) {
+        const remote = await (await openAI(
+          batch.status === "cancelling" ? `/batches/${batch.openai_batch_id}` : `/batches/${batch.openai_batch_id}/cancel`,
+          batch.status === "cancelling" ? {} : { method: "POST", headers: { "Content-Type": "application/json" } }
+        )).json() as { status: string };
+        await client.from("bulk_openai_batches").update({ status: remote.status }).eq("id", batch.id);
+        if (remote.status === "cancelling") waiting = true;
+      }
+    }
+    if (waiting) return { cleaned: 0, waitingForOpenAI: true };
+
+    await client.from("candidates").delete().eq("source_import_id", target.id);
+    const { data: files, error: fileError } = await client.from("bulk_import_files").select("id, object_path, text_path").eq("import_id", target.id).limit(500);
+    if (fileError) throw fileError;
+    const paths = (files ?? []).flatMap((file) => [file.object_path, file.text_path]).filter((value): value is string => Boolean(value));
+    if (paths.length) {
+      const removal = await client.storage.from(bucket).remove(paths);
+      if (removal.error) throw removal.error;
+    }
+    if (files?.length) {
+      await client.from("bulk_import_files").delete().in("id", files.map((file) => file.id));
+      return { cleaned: 0, removedFiles: files.length };
+    }
+    for (const batch of batches ?? []) {
+      for (const fileId of [batch.openai_input_file_id, batch.openai_output_file_id].filter(Boolean)) {
+        try { await openAI(`/files/${fileId}`, { method: "DELETE" }); } catch { /* OpenAI files expire independently; local cleanup must continue. */ }
+      }
+    }
+    await client.from("bulk_openai_batches").delete().eq("import_id", target.id);
+    await client.from("bulk_imports").update({ status: "deleted", deleted_at: new Date().toISOString(), deletion_error: null }).eq("id", target.id);
+    return { cleaned: 1 };
+  } catch (cause) {
+    await client.from("bulk_imports").update({ deletion_error: cause instanceof Error ? cause.message.slice(0, 1000) : "Cleanup failed" }).eq("id", target.id);
+    throw cause;
+  }
 }

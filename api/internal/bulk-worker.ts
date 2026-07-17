@@ -1,5 +1,5 @@
 import { json, methodNotAllowed, unauthorized } from "../lib/http.js";
-import { finalizeExtractedFiles, parseBulkFiles, pollExtractionBatches, submitExtractionBatch } from "../lib/bulkWorker.js";
+import { cleanupDeletedImport, finalizeExtractedFiles, parseBulkFiles, pollExtractionBatches, submitExtractionBatch } from "../lib/bulkWorker.js";
 
 export async function POST(request: Request) {
   const secret = process.env.BULK_WORKER_SECRET;
@@ -9,6 +9,7 @@ export async function POST(request: Request) {
   if (stage === "submit") return json(await submitExtractionBatch(500));
   if (stage === "poll") return json(await pollExtractionBatches(5));
   if (stage === "finalize") return json(await finalizeExtractedFiles(8));
+  if (stage === "cleanup") return json(await cleanupDeletedImport());
   return json({ error: "Unknown worker stage." }, { status: 400 });
 }
 export default { fetch(request: Request) { return request.method === "POST" ? POST(request) : methodNotAllowed(["POST"]); } };

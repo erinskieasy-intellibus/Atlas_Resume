@@ -1450,3 +1450,27 @@ a:focus-visible {
 .bulk-file-list { display: grid; gap: 7px; max-height: 280px; overflow: auto; }
 .bulk-file-list > div { display: flex; align-items: center; justify-content: space-between; gap: 12px; font-size: .84rem; }
 .bulk-file-list span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bulk-import-row { border: 1px solid var(--border, #dde0e7); border-radius: 12px; overflow: hidden; }
+.bulk-import-row .job-row { border: 0; border-radius: 0; }
+.bulk-import-expand { flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; border: 0; background: transparent; text-align: left; cursor: pointer; }
+.bulk-import-expand > div { display: grid; min-width: 0; }
+.bulk-import-expand span { color: var(--text-muted, #687083); }
+.bulk-row-actions, .bulk-document-actions, .bulk-pagination { display: flex; align-items: center; gap: 8px; }
+.bulk-row-actions .ds-button { min-height: 32px; padding: 6px 9px; }
+.bulk-delete { color: var(--danger, #b42318); }
+.bulk-import-detail { display: grid; gap: 16px; padding: 16px; border-top: 1px solid var(--border, #dde0e7); background: var(--surface-subtle, #fafafe); }
+.bulk-batch-list { display: grid; gap: 10px; }
+.bulk-batch-list > div { display: grid; gap: 6px; padding: 12px; border: 1px solid var(--border, #dde0e7); border-radius: 10px; background: var(--surface, #fff); }
+.bulk-batch-list span { color: var(--text-muted, #687083); font-size: .84rem; }
+.bulk-detail-toolbar { display: flex; align-items: end; justify-content: space-between; gap: 14px; }
+.bulk-detail-toolbar .field { max-width: 240px; }
+.bulk-document-table { display: grid; border: 1px solid var(--border, #dde0e7); border-radius: 10px; overflow: hidden; }
+.bulk-document-row { display: grid; grid-template-columns: minmax(220px, 1fr) minmax(110px, .35fr) auto auto; gap: 12px; align-items: center; padding: 10px 12px; border-bottom: 1px solid var(--border, #dde0e7); background: var(--surface, #fff); }
+.bulk-document-row:last-child { border-bottom: 0; }
+.bulk-document-row > div:first-child { display: grid; min-width: 0; }
+.bulk-document-row span, .bulk-document-row small { color: var(--text-muted, #687083); font-size: .8rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bulk-document-row small { color: var(--danger, #b42318); display: flex; align-items: center; gap: 4px; }
+.bulk-document-actions button, .bulk-pagination button { display: grid; place-items: center; width: 30px; height: 30px; border: 1px solid var(--border, #dde0e7); border-radius: 7px; background: var(--surface, #fff); cursor: pointer; }
+.bulk-document-actions button:disabled, .bulk-pagination button:disabled { opacity: .4; cursor: not-allowed; }
+.bulk-pagination { justify-content: flex-end; }
+@media (max-width: 760px) { .bulk-row-actions { flex-wrap: wrap; justify-content: flex-end; } .bulk-document-row { grid-template-columns: minmax(0, 1fr) auto; } .bulk-document-row > span { display: none; } }
