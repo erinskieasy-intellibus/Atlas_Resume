@@ -22,6 +22,15 @@ OPENAI_API_KEY=sk-proj-your-key
 OPENAI_EXTRACTION_MODEL=gpt-4.1-mini
 OPENAI_EMBEDDING_MODEL=text-embedding-3-small
 OPENAI_MAX_ACTIVE_BATCHES=40
+OPENAI_MAX_BATCH_ENQUEUED_TOKENS=36000000
+BULK_PARSE_WORKERS=32
+BULK_PARSE_CLAIM_LIMIT=4
+BULK_PARSE_QUEUE_WINDOW=8
+BULK_SUBMIT_WORKERS=16
+BULK_POLL_WORKERS=8
+BULK_POLL_CLAIM_LIMIT=1
+BULK_FINALIZE_WORKERS=16
+BULK_FINALIZE_CLAIM_LIMIT=8
 SUPABASE_URL=https://your-project.supabase.co
 SUPABASE_ANON_KEY=your-anon-key
 SUPABASE_SERVICE_ROLE_KEY=your-service-role-key
@@ -40,7 +49,7 @@ TURNSTILE_SECRET_KEY=your-cloudflare-turnstile-secret-key
 
 ## Durable folder-queue bulk upload
 
-The owner-operated CLI turns every PDF-containing subfolder into a durable queue. Queue and file state live in Supabase, so uploads resume after interruption and Vercel processing continues after the terminal closes. OpenAI extraction admission defaults to 40 active batches; override it with `OPENAI_MAX_ACTIVE_BATCHES` in Vercel.
+The owner-operated CLI turns every PDF-containing subfolder into a durable queue. Queue and file state live in Supabase, so uploads resume after interruption and Vercel processing continues after the terminal closes. Uploading and parsing use bounded eight-queue windows so early folders reach OpenAI quickly without starving neighboring queues. OpenAI extraction admission defaults to 40 active batches and an estimated 36 million enqueued tokens; override these with `OPENAI_MAX_ACTIVE_BATCHES` and `OPENAI_MAX_BATCH_ENQUEUED_TOKENS` in Vercel.
 
 Start a fresh Admin Upload import with a dry run:
 
@@ -61,7 +70,7 @@ npm run bulk-upload -- "D:\Resumes" --import-id "<import-id>"
 npm run bulk-upload -- --watch-only --import-id "<import-id>"
 ```
 
-The console supports queue selection, pause/resume, failed-file retry, two-key deletion confirmation, and failure synchronization. Queue deletion removes its candidates, database file rows, OpenAI files, and Supabase Storage objects while preserving local source PDFs. Server-side failures are copied on the next CLI sync into `_failed/<stage>/<queue>/`; `_failed` is excluded from future scans. Local failure manifests are written to `.atlas-bulk-upload/` and excluded from Git. The service-role and OpenAI keys stay only in `.env.local` and must never be committed.
+The console uses an in-place alternate screen instead of filling terminal scrollback. Use Left/Right to browse up to 60 recent snapshots and `L` to return to live state; live collection continues while history is open. It also supports queue selection, pause/resume, failed-file retry, two-key deletion confirmation, and failure synchronization. Queue deletion removes its candidates, database file rows, OpenAI files, and Supabase Storage objects while preserving local source PDFs. Server-side failures are copied on the next CLI sync into `_failed/<stage>/<queue>/`; `_failed` is excluded from future scans. Local failure manifests are written to `.atlas-bulk-upload/` and excluded from Git. The service-role and OpenAI keys stay only in `.env.local` and must never be committed.
 `GOOGLE_CLIENT_SECRET` and `AUTH_SESSION_SECRET` are also server-only Vercel environment variables.
 `TURNSTILE_SECRET_KEY` is server-only; `TURNSTILE_SITE_KEY` is returned by `/api/captcha-config` so the browser can render the public applicant verification widget.
 

@@ -6,11 +6,28 @@ const readEnv = (name: string): string => {
   return value;
 };
 
+const integerEnv = (name: string, fallback: number, minimum: number, maximum: number) => {
+  const parsed = Number(process.env[name] || fallback);
+  return Number.isFinite(parsed) ? Math.min(maximum, Math.max(minimum, Math.trunc(parsed))) : fallback;
+};
+
 export const getOpenAIConfig = () => ({
   apiKey: readEnv("OPENAI_API_KEY"),
   extractionModel: process.env.OPENAI_EXTRACTION_MODEL || "gpt-4.1-mini",
   embeddingModel: process.env.OPENAI_EMBEDDING_MODEL || "text-embedding-3-small",
-  maxActiveBatches: Math.min(100, Math.max(1, Number(process.env.OPENAI_MAX_ACTIVE_BATCHES || 40)))
+  maxActiveBatches: integerEnv("OPENAI_MAX_ACTIVE_BATCHES", 40, 1, 100),
+  maxBatchEnqueuedTokens: integerEnv("OPENAI_MAX_BATCH_ENQUEUED_TOKENS", 36_000_000, 100_000, 15_000_000_000)
+});
+
+export const getBulkWorkerConfig = () => ({
+  parseWorkers: integerEnv("BULK_PARSE_WORKERS", 32, 1, 64),
+  parseClaimLimit: integerEnv("BULK_PARSE_CLAIM_LIMIT", 4, 1, 32),
+  parseQueueWindow: integerEnv("BULK_PARSE_QUEUE_WINDOW", 8, 1, 64),
+  submitWorkers: integerEnv("BULK_SUBMIT_WORKERS", 16, 1, 32),
+  pollWorkers: integerEnv("BULK_POLL_WORKERS", 8, 1, 20),
+  pollClaimLimit: integerEnv("BULK_POLL_CLAIM_LIMIT", 1, 1, 10),
+  finalizeWorkers: integerEnv("BULK_FINALIZE_WORKERS", 16, 1, 32),
+  finalizeClaimLimit: integerEnv("BULK_FINALIZE_CLAIM_LIMIT", 8, 1, 32)
 });
 
 export const getSupabaseConfig = () => ({

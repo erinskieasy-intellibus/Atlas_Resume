@@ -37,9 +37,10 @@ const run = async () => {
       : null;
     const bucket = await client.query("select count(*)::int as total from storage.buckets where id = 'resumes'");
     const queues = await client.query("select to_regclass('public.bulk_import_queues') as table_name");
-    const parseClaim = await client.query("select to_regprocedure('public.claim_bulk_files_for_parse(integer)') as function_name");
+    const parseClaim = await client.query("select to_regprocedure('public.claim_bulk_files_for_parse(integer,integer)') as function_name");
     const finalizeClaim = await client.query("select to_regprocedure('public.claim_bulk_files_for_finalize(integer)') as function_name");
-    const batchClaim = await client.query("select to_regprocedure('public.claim_bulk_queue_for_batch(integer)') as function_name");
+    const batchClaim = await client.query("select to_regprocedure('public.claim_bulk_queue_for_batch(integer,bigint)') as function_name");
+    const pollClaim = await client.query("select to_regprocedure('public.claim_bulk_batches_for_poll(integer)') as function_name");
     const sourceFileConstraint = await client.query("select count(*)::int as total from pg_indexes where schemaname = 'public' and indexname = 'candidates_source_file_id_key'");
 
     console.log(`candidates_table=${candidates.rows[0].table_name ?? "missing"}`);
@@ -52,6 +53,7 @@ const run = async () => {
     console.log(`parse_claim_function=${parseClaim.rows[0].function_name ?? "missing"}`);
     console.log(`finalize_claim_function=${finalizeClaim.rows[0].function_name ?? "missing"}`);
     console.log(`batch_claim_function=${batchClaim.rows[0].function_name ?? "missing"}`);
+    console.log(`poll_claim_function=${pollClaim.rows[0].function_name ?? "missing"}`);
     console.log(`candidate_source_file_unique_indexes=${sourceFileConstraint.rows[0].total}`);
   } finally {
     await client.end();

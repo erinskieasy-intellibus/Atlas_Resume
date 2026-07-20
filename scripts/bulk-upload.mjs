@@ -1,13 +1,14 @@
 import { createHash, randomUUID } from "node:crypto";
 import { appendFile, copyFile, mkdir, readFile, readdir, stat } from "node:fs/promises";
 import { basename, dirname, join, relative, resolve, sep } from "node:path";
-import { emitKeypressEvents } from "node:readline";
+import { clearScreenDown, cursorTo, emitKeypressEvents } from "node:readline";
 import { createClient } from "@supabase/supabase-js";
 
 const MAX_FILE_BYTES = 8 * 1024 * 1024;
 const STATE_DIR = ".atlas-bulk-upload";
 const FAILED_DIR = "_failed";
 const REGISTER_BATCH_SIZE = 100;
+const HISTORY_LIMIT = 60;
 
 const usage = `Atlas Resumes queue console
 
@@ -20,6 +21,7 @@ Options:
   --import-id <uuid>      Resume an existing import; otherwise create Admin Upload
   --job-id <uuid>         Job posting used when creating an import
   --concurrency <1-64>    Concurrent Storage uploads (default: 24)
+  --queue-window <1-32>   Folder queues uploaded concurrently (default: 8)
   --retries <1-10>        Upload attempts per file (default: 4)
   --dry-run               Scan and compare without changing cloud state
   --watch-only            Open the console without scanning or uploading
@@ -27,11 +29,11 @@ Options:
   --list-imports          List recent imports and exit
   --help                  Show this help
 
-Console keys: Up/Down select queue, P pause/resume, R retry failures,
-D twice delete queue, F synchronize failures, Q exit safely.`;
+Console keys: Up/Down select queue, Left/Right browse history, L return live,
+P pause/resume, R retry failures, D twice delete queue, F sync failures, Q exit.`;
 
 const parseArgs = (argv) => {
-  const options = { root: "", importId: "", jobId: "", concurrency: 24, retries: 4, dryRun: false, watchOnly: false, watch: true, listImports: false, help: false };
+  const options = { root: "", importId: "", jobId: "", concurrency: 24, queueWindow: 8, retries: 4, dryRun: false, watchOnly: false, watch: true, listImports: false, help: false };
   for (let index = 0; index < argv.length; index += 1) {
     const value = argv[index];
     if (value === "--help" || value === "-h") options.help = true;
@@ -42,12 +44,14 @@ const parseArgs = (argv) => {
     else if (value === "--import-id") options.importId = argv[++index] || "";
     else if (value === "--job-id") options.jobId = argv[++index] || "";
     else if (value === "--concurrency") options.concurrency = Number(argv[++index]);
+    else if (value === "--queue-window") options.queueWindow = Number(argv[++index]);
     else if (value === "--retries") options.retries = Number(argv[++index]);
     else if (value.startsWith("--")) throw new Error(`Unknown option: ${value}`);
     else if (!options.root) options.root = value;
     else throw new Error(`Unexpected argument: ${value}`);
   }
   if (!Number.isInteger(options.concurrency) || options.concurrency < 1 || options.concurrency > 64) throw new Error("--concurrency must be an integer from 1 to 64.");
+  if (!Number.isInteger(options.queueWindow) || options.queueWindow < 1 || options.queueWindow > 32) throw new Error("--queue-window must be an integer from 1 to 32.");
   if (!Number.isInteger(options.retries) || options.retries < 1 || options.retries > 10) throw new Error("--retries must be an integer from 1 to 10.");
   return options;
 };
@@ -209,21 +213,24 @@ const registerQueues = async (client, importId, scanned, dryRun) => {
   await client.from("bulk_imports").update({ status: "queued" }).eq("id", importId).in("status", ["uploading", "complete"]);
 };
 
-const makeRoundRobinTasks = (queues) => {
-  const pending = queues.map((queue) => ({ queue, files: queue.files.filter((file) => file.remoteStatus === "pending_upload"), cursor: 0 }));
+const makeWindowedRoundRobinTasks = (queues, queueWindow) => {
+  const pending = queues.map((queue) => ({ queue, files: queue.files.filter((file) => file.remoteStatus === "pending_upload"), cursor: 0 })).filter((item) => item.files.length);
   const tasks = [];
-  let added = true;
-  while (added) {
-    added = false;
-    for (const item of pending) if (item.cursor < item.files.length) { tasks.push({ queue: item.queue, file: item.files[item.cursor++] }); added = true; }
+  for (let windowStart = 0; windowStart < pending.length; windowStart += queueWindow) {
+    const window = pending.slice(windowStart, windowStart + queueWindow);
+    let added = true;
+    while (added) {
+      added = false;
+      for (const item of window) if (item.cursor < item.files.length) { tasks.push({ queue: item.queue, file: item.files[item.cursor++] }); added = true; }
+    }
   }
   return tasks;
 };
 
-const runConsole = async ({ client, importId, root, scanned, concurrency, retries, watch }) => {
+const runConsole = async ({ client, importId, root, scanned, concurrency, queueWindow, retries, watch }) => {
   const bucket = process.env.SUPABASE_RESUME_BUCKET || "resumes";
   const localByPath = new Map((scanned?.queues || []).flatMap((queue) => queue.files.map((file) => [file.relativePath, { queue, file }])));
-  const tasks = makeRoundRobinTasks(scanned?.queues || []);
+  const tasks = makeWindowedRoundRobinTasks(scanned?.queues || [], queueWindow);
   const queueTasks = new Map((scanned?.queues || []).map((queue) => [queue.remote.id, queue.files]));
   let stopping = false;
   let selected = 0;
@@ -231,10 +238,20 @@ const runConsole = async ({ client, importId, root, scanned, concurrency, retrie
   let batches = [];
   let message = tasks.length ? `Uploading ${tasks.length.toLocaleString()} pending files.` : "No local uploads pending.";
   let pendingDelete = null;
+  let historyOffset = 0;
+  let terminalActive = false;
+  const history = [];
   const copiedFailures = new Set();
   const activeUploads = new Map();
 
   const activeUploadCount = () => [...activeUploads.values()].reduce((total, count) => total + count, 0);
+
+  const captureSnapshot = () => {
+    if (historyOffset > 0) historyOffset += 1;
+    history.push({ at: new Date(), queues: queues.map((queue) => ({ ...queue })), batches: batches.map((batch) => ({ ...batch })), message });
+    if (history.length > HISTORY_LIMIT) history.shift();
+    historyOffset = Math.min(historyOffset, Math.max(0, history.length - 1));
+  };
 
   const copyFailure = async (record) => {
     const local = localByPath.get(record.relative_path);
@@ -258,12 +275,13 @@ const runConsole = async ({ client, importId, root, scanned, concurrency, retrie
   const refresh = async () => {
     const [{ data: queueRows, error: queueError }, { data: batchRows, error: batchError }] = await Promise.all([
       client.from("bulk_import_queues").select("*").eq("import_id", importId).neq("status", "deleted").order("relative_path"),
-      client.from("bulk_openai_batches").select("queue_id, attempt, status, request_count, request_completed, request_failed, created_at").eq("import_id", importId).order("created_at", { ascending: false })
+      client.from("bulk_openai_batches").select("queue_id, attempt, status, request_count, request_completed, request_failed, estimated_input_tokens, created_at").eq("import_id", importId).order("created_at", { ascending: false })
     ]);
     if (queueError || batchError) throw queueError || batchError;
     queues = queueRows || [];
     batches = batchRows || [];
     selected = Math.max(0, Math.min(selected, Math.max(0, queues.length - 1)));
+    captureSnapshot();
   };
 
   const cancelQueueBatches = async (queueId) => {
@@ -315,47 +333,71 @@ const runConsole = async ({ client, importId, root, scanned, concurrency, retrie
 
   const render = () => {
     if (!process.stdout.isTTY) return;
+    const snapshot = historyOffset > 0 ? history[history.length - 1 - historyOffset] : history.at(-1);
+    const displayQueues = snapshot?.queues || queues;
+    const displayBatches = snapshot?.batches || batches;
     const batchByQueue = new Map();
-    for (const batch of batches) if (!batchByQueue.has(batch.queue_id)) batchByQueue.set(batch.queue_id, batch);
+    for (const batch of displayBatches) if (!batchByQueue.has(batch.queue_id)) batchByQueue.set(batch.queue_id, batch);
     const height = Math.max(8, (process.stdout.rows || 28) - 8);
-    const start = Math.max(0, Math.min(selected - Math.floor(height / 2), Math.max(0, queues.length - height)));
-    const visible = queues.slice(start, start + height);
-    const lines = ["\x1b[2J\x1b[H", `Atlas Resume Queue Console   import ${importId}   queues ${queues.length}   active uploads ${activeUploadCount()}`, "", "    Queue                         Upload       Parse        OpenAI       Finalize     Fail  Status"];
+    const displaySelected = Math.max(0, Math.min(selected, Math.max(0, displayQueues.length - 1)));
+    const start = Math.max(0, Math.min(displaySelected - Math.floor(height / 2), Math.max(0, displayQueues.length - height)));
+    const visible = displayQueues.slice(start, start + height);
+    const mode = historyOffset > 0 ? `HISTORY ${historyOffset} pulls ago · ${snapshot.at.toLocaleTimeString()}` : `LIVE · ${snapshot?.at.toLocaleTimeString() || "connecting"}`;
+    const activeBatchStatuses = new Set(["preparing", "validating", "in_progress", "finalizing", "cancelling", "completed"]);
+    const activeBatches = displayBatches.filter((batch) => activeBatchStatuses.has(batch.status));
+    const queuedTokens = activeBatches.reduce((total, batch) => total + Number(batch.estimated_input_tokens || 0), 0);
+    const lines = [`Atlas Resume Queue Console   ${mode}`, `import ${importId}   queues ${displayQueues.length}   active uploads ${activeUploadCount()}   upload window ${queueWindow}`, "", "    Queue                         Upload       Parse        OpenAI       Finalize     Fail  Status"];
+    lines.splice(2, 0, `OpenAI active ${activeBatches.length}   estimated queued tokens ${(queuedTokens / 1_000_000).toFixed(1)}M`);
     visible.forEach((queue, offset) => {
       const index = start + offset;
       const batch = batchByQueue.get(queue.id);
-      const marker = index === selected ? ">" : " ";
+      const marker = index === displaySelected ? ">" : " ";
       const name = queue.relative_path.slice(0, 29).padEnd(29);
       const progress = (a, b) => `${Number(a || 0)}/${Number(b || 0)}`.padEnd(12);
       const openai = batch ? `${batch.request_completed || 0}/${batch.request_count || 0}` : "—";
       lines.push(`${marker} ${name} ${progress(queue.uploaded_files, queue.total_files)} ${progress(queue.parsed_files, queue.total_files)} ${openai.padEnd(12)} ${progress(queue.completed_files, queue.total_files)} ${String(queue.failed_files || 0).padStart(4)}  ${queue.status}`);
     });
-    lines.push("", message, "↑/↓ select   P pause/resume   R retry   D D delete   F failures   Q exit");
+    lines.push("", historyOffset > 0 ? snapshot.message : message, "↑/↓ select   ←/→ history   L live   P pause/resume   R retry   D D delete   F failures   Q exit");
+    cursorTo(process.stdout, 0, 0);
+    clearScreenDown(process.stdout);
     process.stdout.write(lines.join("\n"));
   };
 
   await refresh();
+  const leaveTerminal = () => {
+    if (!terminalActive) return;
+    process.stdout.write("\x1b[?25h\x1b[?1049l");
+    terminalActive = false;
+  };
+  let handleKeypress;
   if (process.stdin.isTTY && watch) {
+    process.stdout.write("\x1b[?1049h\x1b[?25l");
+    terminalActive = true;
     emitKeypressEvents(process.stdin);
     process.stdin.setRawMode(true);
     process.stdin.resume();
-    process.stdin.on("keypress", (_text, key) => {
+    handleKeypress = (_text, key) => {
       void (async () => {
         try {
           if (key?.name === "up") selected = Math.max(0, selected - 1);
-          else if (key?.name === "down") selected = Math.min(Math.max(0, queues.length - 1), selected + 1);
-          else if (key?.name === "p") await controlQueue(queues[selected]?.status === "paused" ? "resume" : "pause");
-          else if (key?.name === "r") await controlQueue("retry");
-          else if (key?.name === "f") await syncFailures();
+          else if (key?.name === "down") selected = Math.min(Math.max(0, (historyOffset > 0 ? history[history.length - 1 - historyOffset]?.queues.length : queues.length) - 1), selected + 1);
+          else if (key?.name === "left") historyOffset = Math.min(Math.max(0, history.length - 1), historyOffset + 1);
+          else if (key?.name === "right") historyOffset = Math.max(0, historyOffset - 1);
+          else if (key?.name === "l") historyOffset = 0;
+          else if (key?.name === "p") { historyOffset = 0; await controlQueue(queues[selected]?.status === "paused" ? "resume" : "pause"); }
+          else if (key?.name === "r") { historyOffset = 0; await controlQueue("retry"); }
+          else if (key?.name === "f") { historyOffset = 0; await syncFailures(); }
           else if (key?.name === "d") {
+            historyOffset = 0;
             const id = queues[selected]?.id;
             if (pendingDelete?.id === id && Date.now() - pendingDelete.at < 5000) { pendingDelete = null; await controlQueue("delete"); }
             else { pendingDelete = { id, at: Date.now() }; message = `Press D again within 5 seconds to delete ${queues[selected]?.folder_name}.`; }
-          } else if (key?.name === "q" || (key?.ctrl && key?.name === "c")) { stopping = true; message = "Stopping after active uploads finish…"; }
+          } else if (key?.name === "q" || (key?.ctrl && key?.name === "c")) { historyOffset = 0; stopping = true; message = "Stopping after active uploads finish…"; }
           render();
         } catch (error) { message = formatError(error); render(); }
       })();
-    });
+    };
+    process.stdin.on("keypress", handleKeypress);
   }
 
   const finishQueueUpload = async (queue) => {
@@ -419,13 +461,18 @@ const runConsole = async ({ client, importId, root, scanned, concurrency, retrie
     }
   };
 
-  render();
-  const polling = watch ? poller() : Promise.resolve();
-  await Promise.all(Array.from({ length: concurrency }, () => uploadWorker()));
-  if (!watch) stopping = true;
-  await polling;
-  if (process.stdin.isTTY) { process.stdin.setRawMode(false); process.stdin.pause(); }
-  process.stdout.write("\n");
+  try {
+    render();
+    const polling = watch ? poller() : Promise.resolve();
+    await Promise.all(Array.from({ length: concurrency }, () => uploadWorker()));
+    if (!watch) stopping = true;
+    await polling;
+  } finally {
+    if (handleKeypress) process.stdin.off("keypress", handleKeypress);
+    if (process.stdin.isTTY && watch) { process.stdin.setRawMode(false); process.stdin.pause(); }
+    leaveTerminal();
+    process.stdout.write("\n");
+  }
 };
 
 const main = async () => {
@@ -462,7 +509,7 @@ const main = async () => {
     await registerQueues(client, targetImport.id, scanned, options.dryRun);
     if (options.dryRun) { console.log("Dry run complete. No rows or files changed."); return; }
   }
-  await runConsole({ client, importId: targetImport.id, root, scanned, concurrency: options.concurrency, retries: options.retries, watch: options.watch });
+  await runConsole({ client, importId: targetImport.id, root, scanned, concurrency: options.concurrency, queueWindow: options.queueWindow, retries: options.retries, watch: options.watch });
 };
 
 main().catch((error) => { console.error(`Bulk upload failed: ${formatError(error)}`); process.exitCode = 1; });
