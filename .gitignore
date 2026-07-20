@@ -5,6 +5,7 @@ dist
 .claude
 .env
 .env.local
+.atlas-bulk-upload/
 .DS_Store
 *.log
 atlas-preview.png

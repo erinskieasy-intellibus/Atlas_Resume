@@ -1459,6 +1459,13 @@ a:focus-visible {
 .bulk-row-actions .ds-button { min-height: 32px; padding: 6px 9px; }
 .bulk-delete { color: var(--danger, #b42318); }
 .bulk-import-detail { display: grid; gap: 16px; padding: 16px; border-top: 1px solid var(--border, #dde0e7); background: var(--surface-subtle, #fafafe); }
+.bulk-queue-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.bulk-queue-toolbar select { min-width: min(360px, 55vw); border: 1px solid var(--border, #dde0e7); border-radius: 8px; padding: 8px 10px; background: var(--surface, #fff); }
+.bulk-queue-list { display: grid; gap: 8px; max-height: 440px; overflow: auto; }
+.bulk-queue-row { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 12px; padding: 11px 12px; border: 1px solid var(--border, #dde0e7); border-radius: 10px; background: var(--surface, #fff); }
+.bulk-queue-row.is-selected { border-color: var(--accent, #665cf6); box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent, #665cf6) 15%, transparent); }
+.bulk-queue-summary { display: grid; gap: 5px; min-width: 0; padding: 0; border: 0; background: transparent; text-align: left; cursor: pointer; }
+.bulk-queue-summary span { color: var(--text-muted, #687083); font-size: .82rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .bulk-batch-list { display: grid; gap: 10px; }
 .bulk-batch-list > div { display: grid; gap: 6px; padding: 12px; border: 1px solid var(--border, #dde0e7); border-radius: 10px; background: var(--surface, #fff); }
 .bulk-batch-list span { color: var(--text-muted, #687083); font-size: .84rem; }
@@ -1473,4 +1480,4 @@ a:focus-visible {
 .bulk-document-actions button, .bulk-pagination button { display: grid; place-items: center; width: 30px; height: 30px; border: 1px solid var(--border, #dde0e7); border-radius: 7px; background: var(--surface, #fff); cursor: pointer; }
 .bulk-document-actions button:disabled, .bulk-pagination button:disabled { opacity: .4; cursor: not-allowed; }
 .bulk-pagination { justify-content: flex-end; }
-@media (max-width: 760px) { .bulk-row-actions { flex-wrap: wrap; justify-content: flex-end; } .bulk-document-row { grid-template-columns: minmax(0, 1fr) auto; } .bulk-document-row > span { display: none; } }
+@media (max-width: 760px) { .bulk-row-actions { flex-wrap: wrap; justify-content: flex-end; } .bulk-queue-toolbar { align-items: stretch; flex-direction: column; } .bulk-queue-toolbar select { min-width: 0; width: 100%; } .bulk-queue-row { grid-template-columns: minmax(0, 1fr) auto; } .bulk-queue-row > .ds-pill { grid-column: 1; width: max-content; } .bulk-document-row { grid-template-columns: minmax(0, 1fr) auto; } .bulk-document-row > span { display: none; } }

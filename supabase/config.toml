@@ -1,0 +1,13 @@
+# Local Supabase CLI metadata. Production remains Vercel + hosted Supabase.
+project_id = "atlas-resumes"
+
+[db]
+major_version = 17
+
+[db.migrations]
+enabled = true
+schema_paths = []
+
+[db.seed]
+enabled = false
+sql_paths = []

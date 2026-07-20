@@ -21,6 +21,7 @@ Copy `.env.example` to `.env.local` for local testing and set the same values in
 OPENAI_API_KEY=sk-proj-your-key
 OPENAI_EXTRACTION_MODEL=gpt-4.1-mini
 OPENAI_EMBEDDING_MODEL=text-embedding-3-small
+OPENAI_MAX_ACTIVE_BATCHES=40
 SUPABASE_URL=https://your-project.supabase.co
 SUPABASE_ANON_KEY=your-anon-key
 SUPABASE_SERVICE_ROLE_KEY=your-service-role-key
@@ -35,7 +36,32 @@ TURNSTILE_SITE_KEY=your-cloudflare-turnstile-site-key
 TURNSTILE_SECRET_KEY=your-cloudflare-turnstile-secret-key
 ```
 
-`SUPABASE_SERVICE_ROLE_KEY` must never be exposed in the browser. It is only read inside Vercel serverless functions.
+`SUPABASE_SERVICE_ROLE_KEY` must never be exposed in the browser. It is only read inside Vercel serverless functions and the owner-operated local bulk uploader.
+
+## Durable folder-queue bulk upload
+
+The owner-operated CLI turns every PDF-containing subfolder into a durable queue. Queue and file state live in Supabase, so uploads resume after interruption and Vercel processing continues after the terminal closes. OpenAI extraction admission defaults to 40 active batches; override it with `OPENAI_MAX_ACTIVE_BATCHES` in Vercel.
+
+Start a fresh Admin Upload import with a dry run:
+
+```powershell
+npm run bulk-upload -- "D:\Resumes" --dry-run
+```
+
+Start the real upload. If `--import-id` is omitted, the CLI uses the reserved `Admin Upload` job and the first admin user to create an import:
+
+```powershell
+npm run bulk-upload -- "D:\Resumes"
+```
+
+Resume an existing import or reopen its console without scanning local files:
+
+```powershell
+npm run bulk-upload -- "D:\Resumes" --import-id "<import-id>"
+npm run bulk-upload -- --watch-only --import-id "<import-id>"
+```
+
+The console supports queue selection, pause/resume, failed-file retry, two-key deletion confirmation, and failure synchronization. Queue deletion removes its candidates, database file rows, OpenAI files, and Supabase Storage objects while preserving local source PDFs. Server-side failures are copied on the next CLI sync into `_failed/<stage>/<queue>/`; `_failed` is excluded from future scans. Local failure manifests are written to `.atlas-bulk-upload/` and excluded from Git. The service-role and OpenAI keys stay only in `.env.local` and must never be committed.
 `GOOGLE_CLIENT_SECRET` and `AUTH_SESSION_SECRET` are also server-only Vercel environment variables.
 `TURNSTILE_SECRET_KEY` is server-only; `TURNSTILE_SITE_KEY` is returned by `/api/captcha-config` so the browser can render the public applicant verification widget.
 

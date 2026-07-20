@@ -4,12 +4,15 @@ import type { JobPosting } from "../shared/jobPosting";
 import {
   controlBulkImport,
   controlBulkImportFile,
+  controlBulkImportQueue,
   createBulkImport,
   fetchBulkImportDetail,
   fetchBulkImports,
+  finishBulkUpload,
   markBulkUploadsComplete,
   signBulkUploads,
   type BulkImportFileRecord,
+  type BulkImportQueueRecord,
   type BulkImportRecord,
   type BulkOpenAIBatchRecord
 } from "./lib/api";
@@ -28,6 +31,8 @@ export function BulkImportPanel({ jobs }: { jobs: JobPosting[] }) {
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [detailFiles, setDetailFiles] = useState<BulkImportFileRecord[]>([]);
   const [detailBatches, setDetailBatches] = useState<BulkOpenAIBatchRecord[]>([]);
+  const [detailQueues, setDetailQueues] = useState<BulkImportQueueRecord[]>([]);
+  const [detailQueueId, setDetailQueueId] = useState("");
   const [detailTotal, setDetailTotal] = useState(0);
   const [detailPage, setDetailPage] = useState(1);
   const [detailStatus, setDetailStatus] = useState("");
@@ -43,8 +48,8 @@ export function BulkImportPanel({ jobs }: { jobs: JobPosting[] }) {
   const refreshDetail = async (importId = expandedId, page = detailPage, status = detailStatus) => {
     if (!importId) return;
     try {
-      const result = await fetchBulkImportDetail(importId, page, status);
-      setDetailFiles(result.files); setDetailBatches(result.batches); setDetailTotal(result.total); setDetailPage(result.page);
+      const result = await fetchBulkImportDetail(importId, page, status, detailQueueId);
+      setDetailFiles(result.files); setDetailBatches(result.batches); setDetailQueues(result.queues); setDetailTotal(result.total); setDetailPage(result.page);
     } catch (error) { setMessage(error instanceof Error ? error.message : "Could not load import documents."); }
   };
   useEffect(() => { void refresh(); }, []);
@@ -53,7 +58,7 @@ export function BulkImportPanel({ jobs }: { jobs: JobPosting[] }) {
     void refreshDetail(expandedId, 1, detailStatus);
     const timer = window.setInterval(() => { void refresh(); void refreshDetail(expandedId, detailPage, detailStatus); }, 5000);
     return () => window.clearInterval(timer);
-  }, [expandedId, detailStatus, detailPage]);
+  }, [expandedId, detailStatus, detailPage, detailQueueId]);
 
   const addFiles = (files: FileList | null) => {
     if (!files) return;
@@ -105,7 +110,7 @@ export function BulkImportPanel({ jobs }: { jobs: JobPosting[] }) {
         if (completed.length) await markBulkUploadsComplete(created.id, completed);
       }
       if (cancelUploadRef.current) setMessage("Upload stopped. Background deletion is cleaning up completed transfers.");
-      else { setMessage("Upload complete. Background processing is running."); setItems([]); }
+      else { await finishBulkUpload(created.id); setMessage("Upload complete. Background processing is running."); setItems([]); }
       await refresh();
     } catch (error) { setMessage(error instanceof Error ? error.message : "Bulk import failed."); }
     finally { uploadControllersRef.current.clear(); setActiveUploadImportId(null); setWorking(false); }
@@ -125,6 +130,12 @@ export function BulkImportPanel({ jobs }: { jobs: JobPosting[] }) {
     try { await controlBulkImportFile(action, expandedId, file.id); await refreshDetail(); await refresh(); }
     catch (error) { setMessage(error instanceof Error ? error.message : "Could not update document."); }
   };
+  const queueAction = async (queue: BulkImportQueueRecord, action: "pause_queue" | "resume_queue" | "retry_queue" | "delete_queue") => {
+    if (!expandedId) return;
+    if (action === "delete_queue" && !window.confirm(`Delete queue ${queue.relative_path} and all ${queue.total_files.toLocaleString()} associated candidates, database records, OpenAI files, and stored PDFs? Local source files are preserved.`)) return;
+    try { await controlBulkImportQueue(action, expandedId, queue.id); await refreshDetail(); await refresh(); }
+    catch (error) { setMessage(error instanceof Error ? error.message : "Could not update queue."); }
+  };
 
   return <div className="bulk-import-workspace">
     <div className="admin-section ds-panel__section">
@@ -138,8 +149,10 @@ export function BulkImportPanel({ jobs }: { jobs: JobPosting[] }) {
     </div>
 
     <div className="admin-section ds-panel__section"><div className="section-heading ds-section-heading"><div><span className="eyebrow ds-eyebrow">Import history</span><h3>Recent runs</h3></div><button className="secondary-action ds-button" onClick={refresh}><RefreshCw size={16} /><span>Refresh</span></button></div>
-      <div className="job-list">{imports.filter((item) => item.status !== "deleted").map((item) => <div className="bulk-import-row" key={item.id}><div className="job-row ds-list-row"><button className="bulk-import-expand" onClick={() => setExpandedId((id) => id === item.id ? null : item.id)}><ChevronDown size={16} /><div><strong>{item.job_postings?.title || "Bulk import"}</strong><span>{item.completed_files.toLocaleString()} complete · {item.failed_files.toLocaleString()} failed · {item.uploaded_files.toLocaleString()} uploaded</span></div></button><div className="bulk-row-actions"><em className="ds-pill">{item.status}</em>{item.status === "paused" ? <button className="secondary-action ds-button" onClick={() => importAction(item, "resume_import")}><Play size={14} /><span>Resume</span></button> : !["complete", "deleting"].includes(item.status) && <button className="secondary-action ds-button" onClick={() => importAction(item, "pause_import")}><Pause size={14} /><span>Pause</span></button>}<button className="secondary-action ds-button bulk-delete" disabled={item.status === "deleting"} onClick={() => importAction(item, "delete_import")}><Trash2 size={14} /><span>Delete</span></button></div></div>
+      <div className="job-list">{imports.filter((item) => item.status !== "deleted").map((item) => <div className="bulk-import-row" key={item.id}><div className="job-row ds-list-row"><button className="bulk-import-expand" onClick={() => { setExpandedId((id) => id === item.id ? null : item.id); setDetailQueueId(""); setDetailPage(1); }}><ChevronDown size={16} /><div><strong>{item.job_postings?.title || "Bulk import"}</strong><span>{item.completed_files.toLocaleString()} complete · {item.failed_files.toLocaleString()} failed · {item.uploaded_files.toLocaleString()} uploaded</span></div></button><div className="bulk-row-actions"><em className="ds-pill">{item.status}</em>{item.status === "paused" ? <button className="secondary-action ds-button" onClick={() => importAction(item, "resume_import")}><Play size={14} /><span>Resume</span></button> : !["complete", "deleting"].includes(item.status) && <button className="secondary-action ds-button" onClick={() => importAction(item, "pause_import")}><Pause size={14} /><span>Pause</span></button>}<button className="secondary-action ds-button bulk-delete" disabled={item.status === "deleting"} onClick={() => importAction(item, "delete_import")}><Trash2 size={14} /><span>Delete</span></button></div></div>
         {expandedId === item.id && <div className="bulk-import-detail">
+          <div className="bulk-queue-toolbar"><strong>{detailQueues.length.toLocaleString()} folder queues</strong><select value={detailQueueId} onChange={(event) => { setDetailQueueId(event.target.value); setDetailPage(1); }}><option value="">All queues</option>{detailQueues.map((queue) => <option key={queue.id} value={queue.id}>{queue.relative_path}</option>)}</select></div>
+          <div className="bulk-queue-list">{detailQueues.map((queue) => <div className={`bulk-queue-row${detailQueueId === queue.id ? " is-selected" : ""}`} key={queue.id}><button className="bulk-queue-summary" onClick={() => { setDetailQueueId((id) => id === queue.id ? "" : queue.id); setDetailPage(1); }}><strong>{queue.relative_path}</strong><span>{queue.uploaded_files.toLocaleString()}/{queue.total_files.toLocaleString()} uploaded · {queue.parsed_files.toLocaleString()} parsed · {queue.completed_files.toLocaleString()} complete · {queue.failed_files.toLocaleString()} failed</span><div className="bulk-progress"><i style={{ width: `${queue.total_files ? ((queue.completed_files + queue.failed_files) / queue.total_files) * 100 : 0}%` }} /></div></button><em className="ds-pill">{queue.status}</em><div className="bulk-document-actions">{queue.status === "paused" ? <button title="Resume queue" onClick={() => queueAction(queue, "resume_queue")}><Play size={14} /></button> : !["complete", "deleting"].includes(queue.status) && <button title="Pause queue" onClick={() => queueAction(queue, "pause_queue")}><Pause size={14} /></button>}{queue.failed_files > 0 && <button title="Retry failed resumes" onClick={() => queueAction(queue, "retry_queue")}><RefreshCw size={14} /></button>}<button title="Delete queue" disabled={queue.status === "deleting"} onClick={() => queueAction(queue, "delete_queue")}><Trash2 size={14} /></button></div></div>)}</div>
           <div className="bulk-batch-list">{detailBatches.map((batch) => <div key={batch.id}><strong>OpenAI batch {batch.openai_batch_id?.slice(-8) || "preparing"}</strong><span>{batch.request_completed.toLocaleString()} / {batch.request_count.toLocaleString()} completed · {batch.request_failed.toLocaleString()} failed · {batch.status}</span><div className="bulk-progress"><i style={{ width: `${batch.request_count ? ((batch.request_completed + batch.request_failed) / batch.request_count) * 100 : 0}%` }} /></div></div>)}</div>
           <div className="bulk-detail-toolbar"><label className="field ds-field"><span className="ds-field__label">Document status</span><select className="ds-field__control" value={detailStatus} onChange={(event) => { setDetailStatus(event.target.value); setDetailPage(1); }}><option value="">All statuses</option>{["uploaded", "parsing", "parsed", "batch_submitted", "extracted", "finalizing", "paused", "complete", "failed"].map((status) => <option key={status}>{status}</option>)}</select></label><span>{detailTotal.toLocaleString()} documents</span></div>
           <div className="bulk-document-table">{detailFiles.map((file) => <div className="bulk-document-row" key={file.id}><div><strong>{file.original_name}</strong><span>{file.relative_path || file.original_name}</span>{file.error_message && <small><TriangleAlert size={12} />{file.error_message}</small>}</div><span>{file.phase || "queued"}</span><em className="ds-pill">{file.pause_requested ? "pausing" : file.status}</em><div className="bulk-document-actions">{file.status === "paused" || file.pause_requested ? <button title="Resume document" onClick={() => fileAction(file, "resume_file")}><Play size={14} /></button> : !["batch_submitted", "complete", "failed", "cancelled"].includes(file.status) && <button title="Pause document" onClick={() => fileAction(file, "pause_file")}><Pause size={14} /></button>}<button title="Delete document" disabled={file.status === "batch_submitted"} onClick={() => fileAction(file, "delete_file")}><Trash2 size={14} /></button></div></div>)}</div>

@@ -9,7 +9,8 @@ const readEnv = (name: string): string => {
 export const getOpenAIConfig = () => ({
   apiKey: readEnv("OPENAI_API_KEY"),
   extractionModel: process.env.OPENAI_EXTRACTION_MODEL || "gpt-4.1-mini",
-  embeddingModel: process.env.OPENAI_EMBEDDING_MODEL || "text-embedding-3-small"
+  embeddingModel: process.env.OPENAI_EMBEDDING_MODEL || "text-embedding-3-small",
+  maxActiveBatches: Math.min(100, Math.max(1, Number(process.env.OPENAI_MAX_ACTIVE_BATCHES || 40)))
 });
 
 export const getSupabaseConfig = () => ({
