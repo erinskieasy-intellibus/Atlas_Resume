@@ -147,6 +147,58 @@ export interface BulkImportQueueRecord {
   last_error: string | null;
 }
 
+export interface BulkPipelineSettings {
+  id: number;
+  version: number;
+  uploadConcurrency: number;
+  uploadQueueWindow: number;
+  parseEnabled: boolean;
+  parseWorkers: number;
+  parseClaimLimit: number;
+  parseQueueWindow: number;
+  submitEnabled: boolean;
+  submitWorkers: number;
+  pollEnabled: boolean;
+  pollWorkers: number;
+  pollClaimLimit: number;
+  finalizeEnabled: boolean;
+  finalizeWorkers: number;
+  finalizeClaimLimit: number;
+  maxActiveBatches: number;
+  maxBatchEnqueuedTokens: number;
+  lastDispatchedVersion: number;
+  lastDispatchedAt: string | null;
+  updatedAt: string | null;
+}
+
+export interface BulkPipelineStageMetrics {
+  activeWorkers: number;
+  configVersion: number;
+  completedRuns: number;
+  failedRuns: number;
+  averageDurationMs: number;
+}
+
+export interface BulkPipelineHistoryPoint {
+  at: string;
+  parsed: number;
+  submitted: number;
+  ingested: number;
+  finalized: number;
+  failed: number;
+}
+
+export interface BulkPipelineSnapshot {
+  settings: BulkPipelineSettings;
+  applied: boolean;
+  stages: Record<"parse" | "submit" | "poll" | "finalize", BulkPipelineStageMetrics>;
+  backlog: { parse: number; submit: number; poll: number; finalize: number; failed: number };
+  queues: { total: number; parsing: number; ready: number; processing: number; finalizing: number; complete: number };
+  openai: { activeBatches: number; activeQueues: number; queuedTokens: number; requestsCompleted: number; requestsFailed: number; byStatus: Record<string, number> };
+  history: BulkPipelineHistoryPoint[];
+  generatedAt: string;
+}
+
 export interface BulkSignedUpload {
   id: string;
   path: string;
@@ -401,6 +453,17 @@ export const fetchBulkImportDetail = async (importId: string, page = 1, status =
   if (queueId) params.set("queueId", queueId);
   return readJson(await fetch(`/api/admin/bulk-imports?${params}`, { credentials: "same-origin" }));
 };
+
+export const fetchBulkPipeline = async (): Promise<BulkPipelineSnapshot> =>
+  readJson(await fetch("/api/admin/bulk-pipeline", { credentials: "same-origin" }));
+
+export const updateBulkPipelineSettings = async (settings: Partial<BulkPipelineSettings>): Promise<{ settings: BulkPipelineSettings; applied: boolean }> =>
+  readJson(await fetch("/api/admin/bulk-pipeline", {
+    method: "POST",
+    credentials: "same-origin",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(settings)
+  }));
 
 export const fetchIntakeVerification = async (jobPostingId: string): Promise<IntakeVerificationResponse> => {
   const params = new URLSearchParams({ jobId: jobPostingId });

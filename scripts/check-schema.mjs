@@ -41,6 +41,8 @@ const run = async () => {
     const finalizeClaim = await client.query("select to_regprocedure('public.claim_bulk_files_for_finalize(integer)') as function_name");
     const batchClaim = await client.query("select to_regprocedure('public.claim_bulk_queue_for_batch(integer,bigint)') as function_name");
     const pollClaim = await client.query("select to_regprocedure('public.claim_bulk_batches_for_poll(integer)') as function_name");
+    const pipelineSettings = await client.query("select to_regclass('public.bulk_pipeline_settings') as table_name");
+    const workerRuns = await client.query("select to_regclass('public.bulk_worker_runs') as table_name");
     const sourceFileConstraint = await client.query("select count(*)::int as total from pg_indexes where schemaname = 'public' and indexname = 'candidates_source_file_id_key'");
 
     console.log(`candidates_table=${candidates.rows[0].table_name ?? "missing"}`);
@@ -54,6 +56,8 @@ const run = async () => {
     console.log(`finalize_claim_function=${finalizeClaim.rows[0].function_name ?? "missing"}`);
     console.log(`batch_claim_function=${batchClaim.rows[0].function_name ?? "missing"}`);
     console.log(`poll_claim_function=${pollClaim.rows[0].function_name ?? "missing"}`);
+    console.log(`bulk_pipeline_settings_table=${pipelineSettings.rows[0].table_name ?? "missing"}`);
+    console.log(`bulk_worker_runs_table=${workerRuns.rows[0].table_name ?? "missing"}`);
     console.log(`candidate_source_file_unique_indexes=${sourceFileConstraint.rows[0].total}`);
   } finally {
     await client.end();

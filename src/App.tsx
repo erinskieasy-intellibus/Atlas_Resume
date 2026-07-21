@@ -1,5 +1,6 @@
 import {
   AlertCircle,
+  Activity,
   BriefcaseBusiness,
   Check,
   CheckCircle2,
@@ -26,6 +27,7 @@ import {
   Search,
   Settings,
   ShieldCheck,
+  SlidersHorizontal,
   Sparkles,
   Trash2,
   UploadCloud,
@@ -36,6 +38,8 @@ import {
 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { BulkImportPanel } from "./BulkImportPanel";
+import { BulkPipelineControls } from "./BulkPipelineControls";
+import { BulkPipelineDashboard } from "./BulkPipelineDashboard";
 import {
   SENIORITY_OPTIONS,
   type CandidateExperience,
@@ -94,7 +98,7 @@ import {
 } from "./lib/api";
 
 type AppTab = "intake" | "review" | "search" | "admin";
-type AdminView = "setup" | "bulk" | "bigparser";
+type AdminView = "setup" | "pipeline" | "workers" | "bulk" | "bigparser";
 type AsyncStatus = "idle" | "working" | "done" | "error";
 type AuthStatus = "loading" | "anonymous" | "authenticated";
 type LoginIntent = "continue" | "another" | "create";
@@ -2239,6 +2243,30 @@ function App() {
                     aria-hidden={!adminMenuExpanded}
                   >
                     <button
+                      className={`ds-side-subitem ${adminView === "pipeline" ? "is-active" : ""}`}
+                      type="button"
+                      aria-current={activeTab === "admin" && adminView === "pipeline" ? "page" : undefined}
+                      onClick={() => {
+                        setActiveTab("admin");
+                        setAdminView("pipeline");
+                        setAdminMenuExpanded(true);
+                      }}
+                    >
+                      <span className="ds-side-subitem-label">Pipeline dashboard</span>
+                    </button>
+                    <button
+                      className={`ds-side-subitem ${adminView === "workers" ? "is-active" : ""}`}
+                      type="button"
+                      aria-current={activeTab === "admin" && adminView === "workers" ? "page" : undefined}
+                      onClick={() => {
+                        setActiveTab("admin");
+                        setAdminView("workers");
+                        setAdminMenuExpanded(true);
+                      }}
+                    >
+                      <span className="ds-side-subitem-label">Worker controls</span>
+                    </button>
+                    <button
                       className={`ds-side-subitem ${adminView === "setup" ? "is-active" : ""}`}
                       type="button"
                       aria-current={activeTab === "admin" && adminView === "setup" ? "page" : undefined}
@@ -3145,11 +3173,13 @@ function App() {
                 <div className="panel-heading ds-panel__header">
                   <div>
                     <span className="eyebrow ds-eyebrow">Admin</span>
-                    <h2>{adminView === "bigparser" ? "BigParser Test" : adminView === "bulk" ? "Bulk Import" : "Recruiting setup"}</h2>
+                    <h2>{adminView === "pipeline" ? "Pipeline dashboard" : adminView === "workers" ? "Worker controls" : adminView === "bigparser" ? "BigParser Test" : adminView === "bulk" ? "Bulk Import" : "Recruiting setup"}</h2>
                   </div>
-                  {adminView === "bigparser" ? <Database size={20} /> : adminView === "bulk" ? <UploadCloud size={20} /> : <Settings size={20} />}
+                  {adminView === "pipeline" ? <Activity size={20} /> : adminView === "workers" ? <SlidersHorizontal size={20} /> : adminView === "bigparser" ? <Database size={20} /> : adminView === "bulk" ? <UploadCloud size={20} /> : <Settings size={20} />}
                 </div>
 
+                {adminView === "pipeline" && <div className="admin-section ds-panel__section"><BulkPipelineDashboard /></div>}
+                {adminView === "workers" && <div className="admin-section ds-panel__section"><BulkPipelineControls /></div>}
                 {adminView === "bulk" && <BulkImportPanel jobs={jobs} />}
 
                 {adminView === "setup" && (

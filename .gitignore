@@ -6,6 +6,7 @@ dist
 .env
 .env.local
 .atlas-bulk-upload/
+supabase/.temp/
 .DS_Store
 *.log
 atlas-preview.png

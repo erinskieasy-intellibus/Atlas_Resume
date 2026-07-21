@@ -33,7 +33,7 @@ Console keys: Up/Down select queue, Left/Right browse history, L return live,
 P pause/resume, R retry failures, D twice delete queue, F sync failures, Q exit.`;
 
 const parseArgs = (argv) => {
-  const options = { root: "", importId: "", jobId: "", concurrency: 24, queueWindow: 8, retries: 4, dryRun: false, watchOnly: false, watch: true, listImports: false, help: false };
+  const options = { root: "", importId: "", jobId: "", concurrency: 24, concurrencyExplicit: false, queueWindow: 8, queueWindowExplicit: false, retries: 4, dryRun: false, watchOnly: false, watch: true, listImports: false, help: false };
   for (let index = 0; index < argv.length; index += 1) {
     const value = argv[index];
     if (value === "--help" || value === "-h") options.help = true;
@@ -43,8 +43,8 @@ const parseArgs = (argv) => {
     else if (value === "--list-imports") options.listImports = true;
     else if (value === "--import-id") options.importId = argv[++index] || "";
     else if (value === "--job-id") options.jobId = argv[++index] || "";
-    else if (value === "--concurrency") options.concurrency = Number(argv[++index]);
-    else if (value === "--queue-window") options.queueWindow = Number(argv[++index]);
+    else if (value === "--concurrency") { options.concurrency = Number(argv[++index]); options.concurrencyExplicit = true; }
+    else if (value === "--queue-window") { options.queueWindow = Number(argv[++index]); options.queueWindowExplicit = true; }
     else if (value === "--retries") options.retries = Number(argv[++index]);
     else if (value.startsWith("--")) throw new Error(`Unknown option: ${value}`);
     else if (!options.root) options.root = value;
@@ -240,6 +240,9 @@ const runConsole = async ({ client, importId, root, scanned, concurrency, queueW
   let pendingDelete = null;
   let historyOffset = 0;
   let terminalActive = false;
+  let desiredUploadConcurrency = concurrency;
+  let pipelineSettings = null;
+  let activeWorkerCounts = {};
   const history = [];
   const copiedFailures = new Set();
   const activeUploads = new Map();
@@ -273,13 +276,26 @@ const runConsole = async ({ client, importId, root, scanned, concurrency, queueW
   };
 
   const refresh = async () => {
-    const [{ data: queueRows, error: queueError }, { data: batchRows, error: batchError }] = await Promise.all([
+    const [{ data: queueRows, error: queueError }, { data: batchRows, error: batchError }, settingsResponse, workersResponse] = await Promise.all([
       client.from("bulk_import_queues").select("*").eq("import_id", importId).neq("status", "deleted").order("relative_path"),
-      client.from("bulk_openai_batches").select("queue_id, attempt, status, request_count, request_completed, request_failed, estimated_input_tokens, created_at").eq("import_id", importId).order("created_at", { ascending: false })
+      client.from("bulk_openai_batches").select("queue_id, attempt, status, request_count, request_completed, request_failed, estimated_input_tokens, created_at").eq("import_id", importId).order("created_at", { ascending: false }),
+      client.from("bulk_pipeline_settings").select("*").eq("id", 1).maybeSingle(),
+      client.from("bulk_worker_runs").select("stage, config_version").eq("status", "running").gt("lease_expires_at", new Date().toISOString())
     ]);
     if (queueError || batchError) throw queueError || batchError;
     queues = queueRows || [];
     batches = batchRows || [];
+    if (!settingsResponse.error && settingsResponse.data) {
+      pipelineSettings = {
+        ...settingsResponse.data,
+        parse_workers: settingsResponse.data.parse_workers ?? Number(process.env.BULK_PARSE_WORKERS || 32),
+        submit_workers: settingsResponse.data.submit_workers ?? Number(process.env.BULK_SUBMIT_WORKERS || 16),
+        poll_workers: settingsResponse.data.poll_workers ?? Number(process.env.BULK_POLL_WORKERS || 8),
+        finalize_workers: settingsResponse.data.finalize_workers ?? Number(process.env.BULK_FINALIZE_WORKERS || 16)
+      };
+      desiredUploadConcurrency = Number(pipelineSettings.upload_concurrency ?? concurrency);
+    }
+    if (!workersResponse.error) activeWorkerCounts = (workersResponse.data || []).reduce((counts, worker) => ({ ...counts, [worker.stage]: (counts[worker.stage] || 0) + 1 }), {});
     selected = Math.max(0, Math.min(selected, Math.max(0, queues.length - 1)));
     captureSnapshot();
   };
@@ -338,7 +354,7 @@ const runConsole = async ({ client, importId, root, scanned, concurrency, queueW
     const displayBatches = snapshot?.batches || batches;
     const batchByQueue = new Map();
     for (const batch of displayBatches) if (!batchByQueue.has(batch.queue_id)) batchByQueue.set(batch.queue_id, batch);
-    const height = Math.max(8, (process.stdout.rows || 28) - 8);
+    const height = Math.max(6, (process.stdout.rows || 28) - 11);
     const displaySelected = Math.max(0, Math.min(selected, Math.max(0, displayQueues.length - 1)));
     const start = Math.max(0, Math.min(displaySelected - Math.floor(height / 2), Math.max(0, displayQueues.length - height)));
     const visible = displayQueues.slice(start, start + height);
@@ -346,8 +362,11 @@ const runConsole = async ({ client, importId, root, scanned, concurrency, queueW
     const activeBatchStatuses = new Set(["preparing", "validating", "in_progress", "finalizing", "cancelling", "completed"]);
     const activeBatches = displayBatches.filter((batch) => activeBatchStatuses.has(batch.status));
     const queuedTokens = activeBatches.reduce((total, batch) => total + Number(batch.estimated_input_tokens || 0), 0);
-    const lines = [`Atlas Resume Queue Console   ${mode}`, `import ${importId}   queues ${displayQueues.length}   active uploads ${activeUploadCount()}   upload window ${queueWindow}`, "", "    Queue                         Upload       Parse        OpenAI       Finalize     Fail  Status"];
-    lines.splice(2, 0, `OpenAI active ${activeBatches.length}   estimated queued tokens ${(queuedTokens / 1_000_000).toFixed(1)}M`);
+    const configVersion = Number(pipelineSettings?.version || 0);
+    const appliedVersion = Number(pipelineSettings?.last_dispatched_version || 0);
+    const lines = [`Atlas Resume Queue Console   ${mode}`, `import ${importId}   queues ${displayQueues.length}   uploads ${activeUploadCount()}/${desiredUploadConcurrency}   upload window ${queueWindow}`, "", "    Queue                         Upload       Parse        OpenAI       Finalize     Fail  Status"];
+    lines.splice(2, 0, `Workers parse ${activeWorkerCounts.parse || 0}/${pipelineSettings?.parse_workers ?? "—"}   submit ${activeWorkerCounts.submit || 0}/${pipelineSettings?.submit_workers ?? "—"}   poll ${activeWorkerCounts.poll || 0}/${pipelineSettings?.poll_workers ?? "—"}   finalize ${activeWorkerCounts.finalize || 0}/${pipelineSettings?.finalize_workers ?? "—"}`);
+    lines.splice(3, 0, `OpenAI active ${activeBatches.length}   estimated queued tokens ${(queuedTokens / 1_000_000).toFixed(1)}M   config v${configVersion || "—"} ${configVersion && appliedVersion >= configVersion ? "applied" : "pending"}`);
     visible.forEach((queue, offset) => {
       const index = start + offset;
       const batch = batchByQueue.get(queue.id);
@@ -407,21 +426,16 @@ const runConsole = async ({ client, importId, root, scanned, concurrency, queueW
     await client.rpc("refresh_bulk_queue_counts", { target_queue_id: queue.remote.id });
   };
 
-  const uploadWorker = async () => {
-    while (!stopping) {
+  const uploadOne = async () => {
       const task = tasks.shift();
-      if (!task) {
-        if (!watch) return;
-        await sleep(500);
-        continue;
-      }
+      if (!task) return;
       const currentQueue = queues.find((queue) => queue.id === task.queue.remote.id) || task.queue.remote;
       if (currentQueue.status === "paused") {
         if (watch) tasks.push(task);
         await sleep(500);
-        continue;
+        return;
       }
-      if (["deleting", "deleted", "cancelled"].includes(currentQueue.status)) continue;
+      if (["deleting", "deleted", "cancelled"].includes(currentQueue.status)) return;
       activeUploads.set(task.queue.remote.id, (activeUploads.get(task.queue.remote.id) || 0) + 1);
       try {
         await retryOperation(async () => {
@@ -445,7 +459,19 @@ const runConsole = async ({ client, importId, root, scanned, concurrency, queueW
         await client.rpc("refresh_bulk_queue_counts", { target_queue_id: task.queue.remote.id });
         await finishQueueUpload(task.queue);
       }
+  };
+
+  const uploadController = async () => {
+    const running = new Set();
+    while (!stopping) {
+      while (running.size < desiredUploadConcurrency && tasks.length) {
+        const promise = uploadOne().finally(() => running.delete(promise));
+        running.add(promise);
+      }
+      if (!watch && tasks.length === 0 && running.size === 0) return;
+      await sleep(200);
     }
+    await Promise.allSettled([...running]);
   };
 
   const poller = async () => {
@@ -464,7 +490,7 @@ const runConsole = async ({ client, importId, root, scanned, concurrency, queueW
   try {
     render();
     const polling = watch ? poller() : Promise.resolve();
-    await Promise.all(Array.from({ length: concurrency }, () => uploadWorker()));
+    await uploadController();
     if (!watch) stopping = true;
     await polling;
   } finally {
@@ -479,6 +505,11 @@ const main = async () => {
   const options = parseArgs(process.argv.slice(2));
   if (options.help) { console.log(usage); return; }
   const client = await createAdminClient();
+  const { data: liveSettings } = await client.from("bulk_pipeline_settings").select("upload_concurrency, upload_queue_window").eq("id", 1).maybeSingle();
+  if (liveSettings) {
+    if (!options.concurrencyExplicit) options.concurrency = Number(liveSettings.upload_concurrency ?? options.concurrency);
+    if (!options.queueWindowExplicit) options.queueWindow = Number(liveSettings.upload_queue_window ?? options.queueWindow);
+  }
   if (options.listImports) { await listImports(client); return; }
   if (options.watchOnly && !options.importId) throw new Error("--watch-only requires --import-id.");
   if (!options.watchOnly && !options.root) throw new Error("A root folder is required. Use --help for examples.");

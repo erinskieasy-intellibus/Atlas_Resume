@@ -56,12 +56,13 @@ export async function parseBulkFiles(limit = 4, activeQueueLimit = 8) {
   return { claimed: results.length, parsed: results.filter((r) => r.status === "fulfilled").length, failed: results.filter((r) => r.status === "rejected").length };
 }
 
-export async function submitExtractionBatch(limit = 500) {
+export async function submitExtractionBatch(limit = 500, admission?: { maxActiveBatches: number; maxBatchEnqueuedTokens: number }) {
   const { client, bucket } = createSupabaseAdmin();
   const openAIConfig = getOpenAIConfig();
+  const batchAdmission = admission ?? openAIConfig;
   const { data: claimedQueues, error: claimError } = await client.rpc("claim_bulk_queue_for_batch", {
-    max_active_batches: openAIConfig.maxActiveBatches,
-    max_enqueued_tokens: openAIConfig.maxBatchEnqueuedTokens
+    max_active_batches: batchAdmission.maxActiveBatches,
+    max_enqueued_tokens: batchAdmission.maxBatchEnqueuedTokens
   });
   if (claimError) throw claimError;
   const queue = claimedQueues?.[0];
