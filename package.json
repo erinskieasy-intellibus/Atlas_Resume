@@ -8,6 +8,7 @@
     "dev:vercel": "npx vercel dev --listen 5173",
     "build": "tsc --noEmit && vite build",
     "db:migrate": "node scripts/apply-migrations.mjs",
+    "db:migrate:one": "node scripts/apply-migration.mjs",
     "db:check": "node scripts/check-schema.mjs",
     "bulk-upload": "node scripts/bulk-upload.mjs",
     "preview": "vite preview --host 127.0.0.1"

@@ -505,7 +505,7 @@ const main = async () => {
   const options = parseArgs(process.argv.slice(2));
   if (options.help) { console.log(usage); return; }
   const client = await createAdminClient();
-  const { data: liveSettings } = await client.from("bulk_pipeline_settings").select("upload_concurrency, upload_queue_window").eq("id", 1).maybeSingle();
+  const { data: liveSettings } = await client.from("bulk_pipeline_settings").select("upload_concurrency, upload_queue_window, engine_mode").eq("id", 1).maybeSingle();
   if (liveSettings) {
     if (!options.concurrencyExplicit) options.concurrency = Number(liveSettings.upload_concurrency ?? options.concurrency);
     if (!options.queueWindowExplicit) options.queueWindow = Number(liveSettings.upload_queue_window ?? options.queueWindow);
@@ -513,6 +513,7 @@ const main = async () => {
   if (options.listImports) { await listImports(client); return; }
   if (options.watchOnly && !options.importId) throw new Error("--watch-only requires --import-id.");
   if (!options.watchOnly && !options.root) throw new Error("A root folder is required. Use --help for examples.");
+  if (!options.watchOnly && !options.dryRun && liveSettings?.engine_mode !== "running") throw new Error(`Bulk engine is ${liveSettings?.engine_mode || "off"}. Start it in Admin → Worker controls before creating or resuming uploads.`);
 
   if (options.dryRun && !options.importId) {
     const dryRoot = resolve(options.root);

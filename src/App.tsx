@@ -29,6 +29,7 @@ import {
   ShieldCheck,
   SlidersHorizontal,
   Sparkles,
+  Terminal,
   Trash2,
   UploadCloud,
   UserRound,
@@ -38,6 +39,7 @@ import {
 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { BulkImportPanel } from "./BulkImportPanel";
+import { BulkCliGuide } from "./BulkCliGuide";
 import { BulkPipelineControls } from "./BulkPipelineControls";
 import { BulkPipelineDashboard } from "./BulkPipelineDashboard";
 import {
@@ -98,7 +100,7 @@ import {
 } from "./lib/api";
 
 type AppTab = "intake" | "review" | "search" | "admin";
-type AdminView = "setup" | "pipeline" | "workers" | "bulk" | "bigparser";
+type AdminView = "setup" | "pipeline" | "workers" | "cli" | "bulk" | "bigparser";
 type AsyncStatus = "idle" | "working" | "done" | "error";
 type AuthStatus = "loading" | "anonymous" | "authenticated";
 type LoginIntent = "continue" | "another" | "create";
@@ -2267,6 +2269,18 @@ function App() {
                       <span className="ds-side-subitem-label">Worker controls</span>
                     </button>
                     <button
+                      className={`ds-side-subitem ${adminView === "cli" ? "is-active" : ""}`}
+                      type="button"
+                      aria-current={activeTab === "admin" && adminView === "cli" ? "page" : undefined}
+                      onClick={() => {
+                        setActiveTab("admin");
+                        setAdminView("cli");
+                        setAdminMenuExpanded(true);
+                      }}
+                    >
+                      <span className="ds-side-subitem-label">CLI download &amp; guide</span>
+                    </button>
+                    <button
                       className={`ds-side-subitem ${adminView === "setup" ? "is-active" : ""}`}
                       type="button"
                       aria-current={activeTab === "admin" && adminView === "setup" ? "page" : undefined}
@@ -3173,13 +3187,14 @@ function App() {
                 <div className="panel-heading ds-panel__header">
                   <div>
                     <span className="eyebrow ds-eyebrow">Admin</span>
-                    <h2>{adminView === "pipeline" ? "Pipeline dashboard" : adminView === "workers" ? "Worker controls" : adminView === "bigparser" ? "BigParser Test" : adminView === "bulk" ? "Bulk Import" : "Recruiting setup"}</h2>
+                    <h2>{adminView === "pipeline" ? "Pipeline dashboard" : adminView === "workers" ? "Worker controls" : adminView === "cli" ? "CLI download & guide" : adminView === "bigparser" ? "BigParser Test" : adminView === "bulk" ? "Bulk Import" : "Recruiting setup"}</h2>
                   </div>
-                  {adminView === "pipeline" ? <Activity size={20} /> : adminView === "workers" ? <SlidersHorizontal size={20} /> : adminView === "bigparser" ? <Database size={20} /> : adminView === "bulk" ? <UploadCloud size={20} /> : <Settings size={20} />}
+                  {adminView === "pipeline" ? <Activity size={20} /> : adminView === "workers" ? <SlidersHorizontal size={20} /> : adminView === "cli" ? <Terminal size={20} /> : adminView === "bigparser" ? <Database size={20} /> : adminView === "bulk" ? <UploadCloud size={20} /> : <Settings size={20} />}
                 </div>
 
                 {adminView === "pipeline" && <div className="admin-section ds-panel__section"><BulkPipelineDashboard /></div>}
                 {adminView === "workers" && <div className="admin-section ds-panel__section"><BulkPipelineControls /></div>}
+                {adminView === "cli" && <div className="admin-section ds-panel__section"><BulkCliGuide /></div>}
                 {adminView === "bulk" && <BulkImportPanel jobs={jobs} />}
 
                 {adminView === "setup" && (

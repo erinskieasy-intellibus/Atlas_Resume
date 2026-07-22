@@ -5,10 +5,15 @@ import { getBulkWorkerConfig, getOpenAIConfig } from "./env.js";
 
 export const BULK_WORKER_STAGES = ["parse", "submit", "poll", "finalize", "cleanup_queue", "cleanup_import"] as const;
 export type BulkWorkerStage = typeof BULK_WORKER_STAGES[number];
+export type BulkEngineMode = "off" | "running" | "draining";
 
 export type BulkPipelineSettings = {
   id: number;
   version: number;
+  engineMode: BulkEngineMode;
+  engineStartedAt: string | null;
+  engineStoppedAt: string | null;
+  drainRequestedAt: string | null;
   uploadConcurrency: number;
   uploadQueueWindow: number;
   parseEnabled: boolean;
@@ -38,6 +43,10 @@ const fallbackSettings = (): BulkPipelineSettings => {
   return {
     id: 1,
     version: 0,
+    engineMode: "off",
+    engineStartedAt: null,
+    engineStoppedAt: null,
+    drainRequestedAt: null,
     uploadConcurrency: 24,
     uploadQueueWindow: 8,
     parseEnabled: true,
@@ -68,6 +77,10 @@ const mapSettings = (row: SettingsRow): BulkPipelineSettings => {
   return {
     id: numberValue(row.id, 1),
     version: numberValue(row.version, fallback.version),
+    engineMode: row.engine_mode === "running" || row.engine_mode === "draining" ? row.engine_mode : "off",
+    engineStartedAt: typeof row.engine_started_at === "string" ? row.engine_started_at : null,
+    engineStoppedAt: typeof row.engine_stopped_at === "string" ? row.engine_stopped_at : null,
+    drainRequestedAt: typeof row.drain_requested_at === "string" ? row.drain_requested_at : null,
     uploadConcurrency: numberValue(row.upload_concurrency, fallback.uploadConcurrency),
     uploadQueueWindow: numberValue(row.upload_queue_window, fallback.uploadQueueWindow),
     parseEnabled: booleanValue(row.parse_enabled, fallback.parseEnabled),
@@ -101,6 +114,7 @@ export async function loadBulkPipelineSettings(client?: SupabaseClient): Promise
 }
 
 export const stageIsEnabled = (stage: BulkWorkerStage, settings: BulkPipelineSettings) => {
+  if (settings.engineMode === "off") return false;
   if (stage === "parse") return settings.parseEnabled && settings.parseWorkers > 0;
   if (stage === "submit") return settings.submitEnabled && settings.submitWorkers > 0;
   if (stage === "poll") return settings.pollEnabled && settings.pollWorkers > 0;

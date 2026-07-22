@@ -1558,6 +1558,34 @@ a:focus-visible {
 .pipeline-inline-error { color: var(--danger, #b42318); }
 .pipeline-inline-error { display: flex; align-items: center; gap: 6px; margin: 0; font-size: .84rem; }
 .pipeline-save-message { margin: 0; padding: 11px 13px; border-radius: 9px; background: color-mix(in srgb, var(--ds-color-accent, #665cf6) 9%, transparent); color: var(--ds-color-text-strong); }
+.pipeline-engine-card { display: flex; align-items: center; justify-content: space-between; gap: 20px; padding: 18px; border: 1px solid var(--ds-color-border-subtle); border-radius: var(--ds-radius-panel); background: var(--ds-color-surface-raised); box-shadow: var(--ds-shadow-static); }
+.pipeline-engine-card__copy { display: grid; gap: 4px; }
+.pipeline-engine-card__copy h3, .pipeline-engine-card__copy p { margin: 0; }
+.pipeline-engine-card__copy p { max-width: 740px; color: var(--ds-color-text-muted); font-size: .86rem; line-height: 1.55; }
+.pipeline-engine-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
+.pipeline-stop-action { color: var(--danger, #b42318); background: var(--ds-color-surface); border: 1px solid color-mix(in srgb, var(--danger, #b42318) 35%, transparent); }
+.cli-guide { display: grid; gap: 18px; }
+.cli-hero { display: flex; align-items: center; justify-content: space-between; gap: 20px; padding: 18px; border-radius: var(--ds-radius-panel); background: linear-gradient(135deg, color-mix(in srgb, var(--ds-color-accent, #665cf6) 10%, white), var(--ds-color-surface-raised)); border: 1px solid var(--ds-color-border-subtle); }
+.cli-hero h3, .cli-hero p { margin: 3px 0 0; }
+.cli-hero p { max-width: 700px; color: var(--ds-color-text-muted); line-height: 1.5; }
+.cli-guide-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; align-items: start; }
+.cli-field { display: grid; gap: 6px; color: var(--ds-color-text-muted); font-size: .8rem; }
+.cli-field input, .cli-field select { width: 100%; padding: 9px 10px; border: 1px solid var(--ds-color-border-subtle); border-radius: 8px; background: var(--ds-color-surface); color: var(--ds-color-text-strong); font: inherit; }
+.cli-secret { display: grid; gap: 8px; padding: 12px; border: 1px solid #e4b75c; border-radius: 9px; background: #fff8e8; }
+.cli-secret code { overflow-wrap: anywhere; user-select: all; }
+.cli-token-list { display: grid; }
+.cli-token-list > p { color: var(--ds-color-text-muted); }
+.cli-token-list article { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 11px 0; border-top: 1px solid var(--ds-color-border-subtle); }
+.cli-token-list article > div { display: grid; gap: 2px; min-width: 0; }
+.cli-token-list small { color: var(--ds-color-text-muted); }
+.cli-docs { display: grid; gap: 16px; padding: 18px; border: 1px solid var(--ds-color-border-subtle); border-radius: var(--ds-radius-panel); background: var(--ds-color-surface-raised); }
+.cli-docs ol { display: grid; gap: 18px; margin: 0; padding-left: 24px; }
+.cli-docs li { padding-left: 5px; }
+.cli-docs li p { margin: 5px 0 0; color: var(--ds-color-text-muted); line-height: 1.55; }
+.cli-docs pre { overflow-x: auto; margin: 8px 0 0; padding: 12px; border-radius: 8px; background: #15171c; color: #f6f7f9; font-size: .8rem; }
+.cli-docs code { padding: 2px 5px; border-radius: 5px; background: var(--ds-color-surface-sunken, #eef0f4); }
+.cli-callout { display: flex; align-items: flex-start; gap: 9px; padding: 12px; border-radius: 9px; background: #e8f7ef; color: #14653f; }
+.cli-callout p { margin: 0; }
 
 @media (max-width: 980px) {
   .pipeline-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -1567,6 +1595,10 @@ a:focus-visible {
 
 @media (max-width: 700px) {
   .pipeline-toolbar { align-items: stretch; flex-direction: column; }
+  .pipeline-engine-card, .cli-hero { align-items: stretch; flex-direction: column; }
+  .pipeline-engine-actions { justify-content: stretch; }
+  .pipeline-engine-actions .ds-button { flex: 1; }
+  .cli-guide-grid { grid-template-columns: minmax(0, 1fr); }
   .pipeline-control-actions { justify-content: stretch; }
   .pipeline-control-actions .ds-button { flex: 1; }
   .pipeline-kpis { grid-template-columns: minmax(0, 1fr); }

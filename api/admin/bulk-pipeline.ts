@@ -74,17 +74,26 @@ export async function GET(request: Request) {
       }];
     }));
     const queueCounts = queues.reduce<Record<string, number>>((counts, queue) => ({ ...counts, [queue.status]: (counts[queue.status] || 0) + 1 }), {});
+    const backlog = {
+      parse: Number(uploaded.count || 0) + Number(parsing.count || 0),
+      submit: Number(parsed.count || 0),
+      poll: activeBatches.length,
+      finalize: Number(extracted.count || 0) + Number(finalizing.count || 0),
+      failed: Number(failed.count || 0)
+    };
+    const activeWorkerTotal = Object.values(activeWorkerCounts).reduce((total, value) => total + Number(value || 0), 0);
+    const actionableBacklog = backlog.parse + backlog.submit + backlog.poll + backlog.finalize;
+    const engineState = settings.engineMode === "off" ? "off"
+      : settings.engineMode === "draining" ? "draining"
+      : activeWorkerTotal > 0 ? "working"
+      : actionableBacklog > 0 ? "blocked"
+      : "idle";
     return json({
       settings,
+      engineState,
       applied: settings.version > 0 && settings.lastDispatchedVersion >= settings.version,
       stages: stageMetrics,
-      backlog: {
-        parse: Number(uploaded.count || 0) + Number(parsing.count || 0),
-        submit: Number(parsed.count || 0),
-        poll: activeBatches.length,
-        finalize: Number(extracted.count || 0) + Number(finalizing.count || 0),
-        failed: Number(failed.count || 0)
-      },
+      backlog,
       queues: {
         total: queues.length,
         parsing: queueCounts.parsing || 0,
@@ -124,6 +133,22 @@ export async function POST(request: Request) {
     const { client } = createSupabaseAdmin();
     const current = await loadBulkPipelineSettings(client);
     const update: Record<string, unknown> = { version: current.version + 1, updated_by: user.id };
+    if ("engineMode" in body) {
+      if (!(["off", "running", "draining"] as unknown[]).includes(body.engineMode)) return badRequest("engineMode must be off, running, or draining.");
+      const mode = body.engineMode as string;
+      update.engine_mode = mode;
+      if (mode === "running") {
+        update.engine_started_at = new Date().toISOString();
+        update.engine_stopped_at = null;
+        update.drain_requested_at = null;
+      } else if (mode === "draining") {
+        update.drain_requested_at = new Date().toISOString();
+      } else {
+        update.engine_stopped_at = new Date().toISOString();
+        update.last_dispatched_version = current.version + 1;
+        update.last_dispatched_at = new Date().toISOString();
+      }
+    }
     integerField(body, "uploadConcurrency", 0, 64, update, "upload_concurrency");
     integerField(body, "uploadQueueWindow", 1, 32, update, "upload_queue_window");
     integerField(body, "parseWorkers", 0, 128, update, "parse_workers");

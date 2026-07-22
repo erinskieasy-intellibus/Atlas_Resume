@@ -150,6 +150,10 @@ export interface BulkImportQueueRecord {
 export interface BulkPipelineSettings {
   id: number;
   version: number;
+  engineMode: "off" | "running" | "draining";
+  engineStartedAt: string | null;
+  engineStoppedAt: string | null;
+  drainRequestedAt: string | null;
   uploadConcurrency: number;
   uploadQueueWindow: number;
   parseEnabled: boolean;
@@ -190,6 +194,7 @@ export interface BulkPipelineHistoryPoint {
 
 export interface BulkPipelineSnapshot {
   settings: BulkPipelineSettings;
+  engineState: "off" | "idle" | "working" | "draining" | "blocked";
   applied: boolean;
   stages: Record<"parse" | "submit" | "poll" | "finalize", BulkPipelineStageMetrics>;
   backlog: { parse: number; submit: number; poll: number; finalize: number; failed: number };
@@ -197,6 +202,10 @@ export interface BulkPipelineSnapshot {
   openai: { activeBatches: number; activeQueues: number; queuedTokens: number; requestsCompleted: number; requestsFailed: number; byStatus: Record<string, number> };
   history: BulkPipelineHistoryPoint[];
   generatedAt: string;
+}
+
+export interface BulkCliToken {
+  id: string; name: string; token_prefix: string; created_at: string; expires_at: string | null; last_used_at: string | null; revoked_at: string | null;
 }
 
 export interface BulkSignedUpload {
@@ -464,6 +473,10 @@ export const updateBulkPipelineSettings = async (settings: Partial<BulkPipelineS
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(settings)
   }));
+
+export const fetchBulkCliTokens = async (): Promise<{ tokens: BulkCliToken[] }> => readJson(await fetch("/api/admin/bulk-cli-tokens", { credentials: "same-origin" }));
+export const createBulkCliToken = async (name: string, expiresInDays: number): Promise<{ token: BulkCliToken; secret: string }> => readJson(await fetch("/api/admin/bulk-cli-tokens", { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "create", name, expiresInDays }) }));
+export const revokeBulkCliToken = async (id: string): Promise<{ ok: true }> => readJson(await fetch("/api/admin/bulk-cli-tokens", { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "revoke", id }) }));
 
 export const fetchIntakeVerification = async (jobPostingId: string): Promise<IntakeVerificationResponse> => {
   const params = new URLSearchParams({ jobId: jobPostingId });
