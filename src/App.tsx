@@ -4,6 +4,7 @@ import {
   BriefcaseBusiness,
   Check,
   CheckCircle2,
+  Circle,
   ChevronLeft,
   ChevronRight,
   ChevronsUpDown,
@@ -3351,13 +3352,16 @@ function App() {
                                 <strong>Internal use only</strong>
                                 <small>Only administrators can view or submit resumes to this job.</small>
                               </span>
-                              <input
-                                type="checkbox"
-                                checked={jobForm.isInternal}
-                                onChange={(event) =>
-                                  setJobForm((current) => ({ ...current, isInternal: event.target.checked }))
-                                }
-                              />
+                              <span className="ds-toggle">
+                                <input
+                                  type="checkbox"
+                                  checked={jobForm.isInternal}
+                                  onChange={(event) =>
+                                    setJobForm((current) => ({ ...current, isInternal: event.target.checked }))
+                                  }
+                                />
+                                <span className="ds-toggle__track" />
+                              </span>
                             </label>
                           </div>
                           <label className="field ds-field">
@@ -3420,8 +3424,16 @@ function App() {
                                 <span>{summarizeMarkdown(job.shortDescription) || "No description stored."}</span>
                               </div>
                               <span>
-                                {job.isInternal && <em className="ds-pill">Internal</em>}
-                                <em className="ds-pill">{job.status}</em>
+                                {job.isInternal && (
+                                  <em className="ds-pill job-pill-internal">
+                                    <span className="ds-pill__icon" aria-hidden="true"><ShieldCheck /></span>
+                                    <span>Internal</span>
+                                  </em>
+                                )}
+                                <em className={`ds-pill job-pill-status is-${job.status}`}>
+                                  <span className="ds-pill__icon" aria-hidden="true"><Circle /></span>
+                                  <span>{job.status}</span>
+                                </em>
                               </span>
                             </button>
                           ))}

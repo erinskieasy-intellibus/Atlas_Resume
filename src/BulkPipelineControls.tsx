@@ -1,4 +1,4 @@
-import { Bot, Check, CirclePower, FileStack, Loader2, OctagonX, RefreshCw, Save, Sparkles, UploadCloud } from "lucide-react";
+import { Bot, Check, CirclePower, Clock3, FileStack, Loader2, OctagonX, RefreshCw, Save, Sparkles, UploadCloud } from "lucide-react";
 import { useEffect, useState } from "react";
 import { PipelineNumberControl } from "./PipelineNumberControl";
 import { updateBulkPipelineSettings, type BulkPipelineSettings } from "./lib/api";
@@ -55,7 +55,7 @@ export function BulkPipelineControls() {
   };
   if ((loading && !draft) || !draft) return <div className="pipeline-state"><Loader2 className="spin" size={20} /><span>{error || "Loading worker controls…"}</span></div>;
 
-  const stageToggle = (label: string, key: "parseEnabled" | "submitEnabled" | "pollEnabled" | "finalizeEnabled") => <label className="pipeline-stage-toggle"><span><strong>{label}</strong><small>{draft[key] ? "Accepting new work" : "Draining current work"}</small></span><input type="checkbox" checked={draft[key]} onChange={(event) => change(key, event.target.checked)} /></label>;
+  const stageToggle = (label: string, key: "parseEnabled" | "submitEnabled" | "pollEnabled" | "finalizeEnabled") => <label className="pipeline-stage-toggle"><span><strong>{label}</strong><small>{draft[key] ? "Accepting new work" : "Draining current work"}</small></span><span className="ds-toggle"><input type="checkbox" checked={draft[key]} onChange={(event) => change(key, event.target.checked)} /><span className="ds-toggle__track" /></span></label>;
 
   return <div className="pipeline-controls">
     <section className={`pipeline-engine-card is-${snapshot?.engineState || draft.engineMode}`}>
@@ -67,7 +67,7 @@ export function BulkPipelineControls() {
       </div>
     </section>
     <div className="pipeline-toolbar">
-      <div><span className={`ds-pill ${snapshot?.applied ? "is-success" : "is-warning"}`}>{snapshot?.applied ? <><Check size={13} /> Version {draft.version} applied</> : `Version ${draft.version} awaiting dispatch`}</span><small>Stopping a stage drains current claims safely; submitted OpenAI batches continue.</small></div>
+      <div><span className={`ds-pill ${snapshot?.applied ? "is-success" : "is-warning"}`}><span className="ds-pill__icon" aria-hidden="true">{snapshot?.applied ? <Check /> : <Clock3 />}</span><span>{snapshot?.applied ? `Version ${draft.version} applied` : `Version ${draft.version} awaiting dispatch`}</span></span><small>Stopping a stage drains current claims safely; submitted OpenAI batches continue.</small></div>
       <div className="pipeline-control-actions"><button className="secondary-action ds-button" disabled={!dirty || saving} onClick={() => { if (snapshot) setDraft(snapshot.settings); setDirty(false); setMessage(""); }}><RefreshCw size={15} /><span>Reset</span></button><button className="save-action ds-button ds-button--primary" disabled={!dirty || saving} onClick={() => void save()}>{saving ? <Loader2 className="spin" size={15} /> : <Save size={15} />}<span>Save configuration</span></button></div>
     </div>
 
