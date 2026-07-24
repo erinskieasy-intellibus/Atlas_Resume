@@ -127,12 +127,8 @@ a:focus-visible {
 }
 
 .app-footer__copyright {
-  position: absolute;
-  inset-inline-start: 16px;
-  inset-block-start: 50%;
-  z-index: 1;
+  flex: 0 0 auto;
   white-space: nowrap;
-  transform: translateY(-50%);
 }
 
 .app-footer__links {
@@ -2177,10 +2173,6 @@ a:focus-visible {
 @media (max-width: 720px) {
   .app-footer {
     padding-inline: 0;
-  }
-
-  .app-footer__copyright {
-    display: none;
   }
 
   .app-footer__links {

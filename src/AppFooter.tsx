@@ -44,11 +44,11 @@ export function AppFooter({
 
   return (
     <footer className={`app-footer app-footer--sidebar-${sidebarState} ds-bar`} aria-label="Site footer">
-      <span className="app-footer__copyright ds-bar__muted">© 2026 Atlas Resume</span>
       <nav className="app-footer__links ds-bar__group" aria-label="Footer links">
-        {links.map(({ label, icon: Icon, onClick }, index) => (
+        <span className="app-footer__copyright ds-bar__muted">© 2026 Atlas Resume</span>
+        {links.map(({ label, icon: Icon, onClick }) => (
           <Fragment key={label}>
-            {index > 0 && <span className="ds-bar__separator" aria-hidden="true" />}
+            <span className="ds-bar__separator" aria-hidden="true" />
             <button className="ds-bar__link" type="button" onClick={onClick}>
               <Icon className="ds-bar__icon ds-bar__icon--outline" aria-hidden="true" />
               <span>{label}</span>
