@@ -129,7 +129,8 @@ Use `scroll-shell.css` when a panel needs fixed top and bottom regions with an i
 
 Use `scrollbar.css` and `scrollbar.behavior.js` on any region that scrolls.
 
-- Add `data-ds-scrollbar` to the scroll container.
+- Add `data-ds-scrollbar` to a non-scrolling frame and `data-ds-scrollbar-viewport` to its direct scrolling child.
+- Keep `.ds-scrollbar__track` as a direct sibling of the viewport so the indicator never contributes to the viewport's `scrollHeight`.
 - Native scrollbars are hidden.
 - The custom indicator is a thin transparent vertical pill.
 - The pill appears on hover, scroll, wheel, pointer movement, or touch pan.
@@ -139,6 +140,7 @@ Use `scrollbar.css` and `scrollbar.behavior.js` on any region that scrolls.
 - Visibility must be scoped to the active scroll host's own direct child track. Ancestor scroll hosts must not reveal nested popup, dropdown, menu, or modal scrollbar tracks.
 - The scroll host must clip the scrollbar to its own top and bottom edges. The pill must not visually pass above or below the area it scrolls.
 - The standard scrollbar is proportional: `4px` thumb, `48px` minimum thumb height, and `--ds-color-scrollbar-thumb`, a transparent dark-gray fill calibrated to visually match the subtle table border tone on white/near-white surfaces.
+- The thumb supports pointer capture and proportional dragging, matching the movement and bounds of a native vertical scrollbar.
 - The primitive must never overwrite the scroll host's existing positioning. Fixed, absolute, sticky, and relative hosts keep their positioning.
 - Only naturally static scroll hosts receive `.is-scrollbar-positioned` from behavior so the overlay pill has a containing block.
 - Collapsed, minimized, icon-only, hidden-overflow, or otherwise not-full menu states must disable scrolling and hide the custom scrollbar.

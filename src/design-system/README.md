@@ -150,11 +150,11 @@ Modals use a fixed top region, internally scrolling body, and fixed bottom regio
 
 ## Scrollbars
 
-All scrollable regions use the custom scrollbar primitive. Native scrollbars are hidden; a thin transparent vertical pill appears on hover, scroll, wheel, pointer movement, or touch pan, then fades out after `1s` of inactivity. The indicator overlays content and never changes layout width. Its fill uses `--ds-color-scrollbar-thumb` so the visible result sits in the same light-gray family as subtle table borders.
+All scrollable regions use the custom scrollbar primitive. Native scrollbars are hidden; a thin transparent vertical pill appears on hover, scroll, wheel, pointer movement, touch pan, or thumb drag, then fades out after `1s` of inactivity. The indicator sits beside the scrolling viewport inside a non-scrolling frame, overlays content without changing layout width, and never contributes to the viewport's measured scroll height. Its fill uses `--ds-color-scrollbar-thumb` so the visible result sits in the same light-gray family as subtle table borders.
 
 The scrollbar primitive must never impose generic positioning on its host. If a scroll region is already `fixed`, `absolute`, `relative`, or `sticky`, that positioning is preserved. Only static hosts may be upgraded to `.is-scrollbar-positioned` by the behavior script.
 
-The indicator is bounded by the scroll container and must never draw into adjacent fixed or pinned regions. Use `data-ds-scrollbar` on any region that scrolls.
+The indicator is bounded by its non-scrolling frame and must never draw into adjacent fixed or pinned regions. Use `data-ds-scrollbar` on the frame and `data-ds-scrollbar-viewport` on its direct scrolling child.
 
 Scrollbar visibility is scoped to the active scroll container's own direct child track. Ancestor scroll activity must never reveal scrollbar tracks inside nested popups, dropdowns, menus, or modal bodies.
 

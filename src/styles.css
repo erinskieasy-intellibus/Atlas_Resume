@@ -82,11 +82,27 @@ a:focus-visible {
 
 .content {
   display: grid;
+  grid-template-rows: 58px minmax(0, 1fr);
+  block-size: 100%;
+  min-inline-size: 0;
+  min-block-size: 0;
+  overflow: hidden;
+}
+
+.content-scroll-frame {
+  min-inline-size: 0;
+  min-block-size: 0;
+  overflow: hidden;
+}
+
+.content-scroll-body {
+  display: grid;
   align-content: start;
   block-size: 100%;
   min-inline-size: 0;
   min-block-size: 0;
   overflow-y: auto;
+  overscroll-behavior: contain;
 }
 
 /* Sidebar */
@@ -261,7 +277,19 @@ a:focus-visible {
 }
 
 .atlas-side-nav {
+  block-size: 100%;
   overscroll-behavior: contain;
+}
+
+.atlas-side-nav-frame {
+  position: relative;
+  flex: 1 1 auto;
+  min-block-size: 0;
+  overflow: hidden;
+}
+
+.atlas-side-panel.is-collapsed .atlas-side-nav {
+  overflow-y: hidden;
 }
 
 .atlas-side-search {
@@ -2052,7 +2080,14 @@ a:focus-visible {
   --ds-modal-width: min(640px, calc(100vw - 48px));
 }
 
+.ds-modal__body-frame {
+  position: relative;
+  min-block-size: 0;
+  overflow: hidden;
+}
+
 .atlas-command-body {
+  block-size: 100%;
   padding: 12px;
 }
 

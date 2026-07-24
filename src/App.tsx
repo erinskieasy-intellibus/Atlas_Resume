@@ -567,22 +567,24 @@ const SelectMenu = ({
         ref={popoverRef}
         data-ds-scrollbar
       >
-        {options.map((option) => (
-          <button
-            className="ds-select-option"
-            type="button"
-            role="option"
-            aria-selected={option.value === value}
-            key={option.value || "all"}
-            onClick={() => {
-              onChange(option.value);
-              setOpen(false);
-              triggerRef.current?.focus({ preventScroll: true });
-            }}
-          >
-            {option.label}
-          </button>
-        ))}
+        <div className="ds-select-options" data-ds-scrollbar-viewport>
+          {options.map((option) => (
+            <button
+              className="ds-select-option"
+              type="button"
+              role="option"
+              aria-selected={option.value === value}
+              key={option.value || "all"}
+              onClick={() => {
+                onChange(option.value);
+                setOpen(false);
+                triggerRef.current?.focus({ preventScroll: true });
+              }}
+            >
+              {option.label}
+            </button>
+          ))}
+        </div>
         <span className="ds-scrollbar__track" aria-hidden="true">
           <span className="ds-scrollbar__thumb"></span>
         </span>
@@ -1792,7 +1794,7 @@ function App() {
       });
     });
     return () => window.cancelAnimationFrame(frame);
-  }, [activeTab, activityLog.length, adminMenuExpanded, authStatus, jobs.length, paletteOpen, searchResults.length, sidebarCollapsed]);
+  }, [activeTab, activityLog.length, adminMenuExpanded, authStatus, jobs.length, jobsMenuExpanded, paletteOpen, searchResults.length, sidebarCollapsed]);
 
   const paletteCommands = useMemo<PaletteCommand[]>(
     () =>
@@ -2429,7 +2431,8 @@ function App() {
               </button>
             </header>
 
-            <nav ref={sidebarNavRef} className="ds-side-nav atlas-side-nav" aria-label="Primary" data-ds-scrollbar>
+            <div className="atlas-side-nav-frame" data-ds-scrollbar>
+              <nav ref={sidebarNavRef} className="ds-side-nav atlas-side-nav" aria-label="Primary" data-ds-scrollbar-viewport>
               <button
                 className="sidebar-search atlas-side-search ds-top-action"
                 type="button"
@@ -2623,10 +2626,11 @@ function App() {
                   </div>
                 </>
               )}
+              </nav>
               <span className="ds-scrollbar__track" aria-hidden="true">
                 <span className="ds-scrollbar__thumb"></span>
               </span>
-            </nav>
+            </div>
 
             <footer className="ds-side-footer atlas-side-footer">
               <div className="sidebar-stat">
@@ -2712,7 +2716,7 @@ function App() {
             </footer>
           </aside>
 
-        <section className="content" data-ds-scrollbar>
+        <section className="content">
           <header className="dashboard-header ds-bar">
             <div className="header-left">
               {sidebarCollapsed && (
@@ -2757,6 +2761,8 @@ function App() {
             </div>
           </header>
 
+          <div className="content-scroll-frame" data-ds-scrollbar>
+            <div className="content-scroll-body" data-ds-scrollbar-viewport>
           {activeTab === "search" && isAdmin && <section className="command-bar ds-bar" aria-label="Workspace actions">
             <label className="global-search ds-control-shell">
               <Search size={16} />
@@ -4085,9 +4091,11 @@ function App() {
               </div>
             </section>
           )}
-          <span className="ds-scrollbar__track" aria-hidden="true">
-            <span className="ds-scrollbar__thumb"></span>
-          </span>
+            </div>
+            <span className="ds-scrollbar__track" aria-hidden="true">
+              <span className="ds-scrollbar__thumb"></span>
+            </span>
+          </div>
         </section>
       </section>
 
@@ -4137,7 +4145,8 @@ function App() {
                 <kbd className="ds-kbd">Esc</kbd>
               </label>
             </header>
-            <div className="ds-modal__body atlas-command-body" data-ds-scrollbar>
+            <div className="ds-modal__body-frame" data-ds-scrollbar>
+              <div className="ds-modal__body atlas-command-body" data-ds-scrollbar-viewport>
               {filteredPaletteCommands.length === 0 ? (
                 <div className="atlas-command-empty">No matching commands.</div>
               ) : (
@@ -4161,6 +4170,7 @@ function App() {
                   </div>
                 </>
               )}
+              </div>
               <span className="ds-scrollbar__track" aria-hidden="true">
                 <span className="ds-scrollbar__thumb"></span>
               </span>
