@@ -101,6 +101,7 @@ a:focus-visible {
   --ds-side-brand-text-left: 76px;
   --ds-side-brand-text-width: 94px;
   --ds-side-subitem-count: 2;
+  transition: inline-size var(--ds-motion-panel);
 }
 
 .atlas-side-header {
@@ -121,7 +122,6 @@ a:focus-visible {
 .atlas-side-panel.is-collapsed .ds-side-item-label,
 .atlas-side-panel.is-collapsed .ds-side-chevron,
 .atlas-side-panel.is-collapsed .ds-side-submenu,
-.atlas-side-panel.is-collapsed .sidebar-stat,
 .atlas-side-panel.is-collapsed .ds-side-account__identity,
 .atlas-side-panel.is-collapsed .ds-side-account__role,
 .atlas-side-panel.is-collapsed .login-button span,
@@ -147,8 +147,17 @@ a:focus-visible {
 
 .atlas-side-panel.is-collapsed .sidebar-search {
   display: grid;
+  block-size: 0;
+  min-block-size: 0;
+  margin-block-end: 0;
+  overflow: hidden;
   place-items: center;
   padding: 0;
+  border-color: transparent;
+  box-shadow: none;
+  opacity: 0;
+  pointer-events: none;
+  transform: translateY(-8px) scale(0.94);
 }
 
 .atlas-side-panel.is-collapsed .sidebar-search svg {
@@ -157,14 +166,24 @@ a:focus-visible {
 
 .atlas-side-panel.is-collapsed .atlas-side-footer {
   align-items: center;
+  grid-template-rows: 0 52px;
   min-block-size: 64px;
+  overflow: clip;
 }
 
 .atlas-side-panel.is-collapsed .ds-side-account,
 .atlas-side-panel.is-collapsed .login-button {
   inline-size: 40px;
   min-inline-size: 40px;
+  justify-items: center;
+  margin: 0 8px;
   padding: 0;
+}
+
+.atlas-side-panel.is-collapsed .sidebar-stat {
+  opacity: 0;
+  pointer-events: none;
+  transform: translateY(12px);
 }
 
 .atlas-side-panel.is-collapsed .collapse-button {
@@ -196,13 +215,21 @@ a:focus-visible {
   display: grid;
   grid-template-columns: var(--ds-icon-size) minmax(0, 1fr) auto;
   inline-size: calc(100% - 28px);
-  min-block-size: 38px;
+  block-size: 38px;
+  min-block-size: 0;
   margin: 0 14px 16px;
   padding-inline: 10px;
   border: 1px solid var(--ds-color-border-control);
   box-shadow: var(--ds-shadow-static);
   color: var(--ds-color-text-muted);
   text-align: start;
+  transition:
+    block-size var(--ds-motion-panel),
+    margin-block-end var(--ds-motion-panel),
+    border-color var(--ds-motion-hover),
+    box-shadow var(--ds-motion-hover),
+    opacity var(--ds-motion-hover),
+    transform var(--ds-motion-panel);
 }
 
 .atlas-side-search svg {
@@ -238,6 +265,9 @@ a:focus-visible {
   grid-template-rows: 116px 76px;
   gap: 0;
   padding-block: 12px;
+  transition:
+    flex-basis var(--ds-motion-panel),
+    grid-template-rows var(--ds-motion-panel);
 }
 
 .sidebar-stat {
@@ -250,6 +280,11 @@ a:focus-visible {
   border-radius: var(--ds-radius-panel);
   background: var(--ds-color-surface-raised);
   box-shadow: var(--ds-shadow-static);
+  min-block-size: 0;
+  overflow: hidden;
+  transition:
+    opacity var(--ds-motion-hover),
+    transform var(--ds-motion-panel);
 }
 
 .sidebar-stat-head {
@@ -591,6 +626,10 @@ a:focus-visible {
 .admin-layout,
 .auth-layout {
   grid-template-columns: minmax(0, 1fr);
+}
+
+.admin-layout {
+  margin-block-start: var(--ds-page-section-gap);
 }
 
 .review-required-state {

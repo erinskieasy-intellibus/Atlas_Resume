@@ -38,7 +38,7 @@ import {
   UsersRound,
   X
 } from "lucide-react";
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { BulkImportPanel } from "./BulkImportPanel";
 import { BulkCliGuide } from "./BulkCliGuide";
 import { BulkPipelineControls } from "./BulkPipelineControls";
@@ -1162,6 +1162,9 @@ function App() {
   const [sidebarCollapsed, setSidebarCollapsed] = useState(
     () => typeof window !== "undefined" && window.matchMedia("(max-width: 900px)").matches
   );
+  const sidebarNavRef = useRef<HTMLElement | null>(null);
+  const sidebarRailPositionsRef = useRef<Map<string, DOMRect> | null>(null);
+  const sidebarRailAnimationsRef = useRef<Animation[]>([]);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [paletteQuery, setPaletteQuery] = useState("");
   const [paletteIndex, setPaletteIndex] = useState(0);
@@ -1237,6 +1240,59 @@ function App() {
   const canReviewApplication = Boolean(activeIntakeJob && reviewFile && profile.fullName);
   const selectedSearchJob = jobs.find((job) => job.id === searchJobPostingId) ?? null;
   const scopeLabel = selectedSearchJob?.title || "All Candidates";
+
+  const setSidebarCollapsedWithMotion = useCallback((collapsed: boolean) => {
+    const positions = new Map<string, DOMRect>();
+    sidebarNavRef.current
+      ?.querySelectorAll<HTMLElement>("[data-sidebar-rail-item]")
+      .forEach((item) => {
+        const key = item.dataset.sidebarRailItem;
+        if (key) positions.set(key, item.getBoundingClientRect());
+      });
+    sidebarRailPositionsRef.current = positions;
+    setSidebarCollapsed(collapsed);
+  }, []);
+
+  useLayoutEffect(() => {
+    const previousPositions = sidebarRailPositionsRef.current;
+    const nav = sidebarNavRef.current;
+    sidebarRailPositionsRef.current = null;
+
+    sidebarRailAnimationsRef.current.forEach((animation) => animation.cancel());
+    sidebarRailAnimationsRef.current = [];
+
+    if (!previousPositions || !nav || window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      return;
+    }
+
+    const animations: Animation[] = [];
+    nav.querySelectorAll<HTMLElement>("[data-sidebar-rail-item]").forEach((item, index) => {
+      const key = item.dataset.sidebarRailItem;
+      const previousPosition = key ? previousPositions.get(key) : undefined;
+      if (!previousPosition) return;
+
+      const nextPosition = item.getBoundingClientRect();
+      const deltaX = previousPosition.left - nextPosition.left;
+      const deltaY = previousPosition.top - nextPosition.top;
+      if (Math.abs(deltaX) < 0.5 && Math.abs(deltaY) < 0.5) return;
+
+      animations.push(item.animate(
+        [
+          { opacity: 0.72, transform: `translate(${deltaX}px, ${deltaY}px)` },
+          { opacity: 1, transform: "translate(0, 0)" }
+        ],
+        {
+          duration: 280,
+          delay: index * 34,
+          easing: "ease-in-out",
+          fill: "backwards"
+        }
+      ));
+    });
+    sidebarRailAnimationsRef.current = animations;
+    return () => animations.forEach((animation) => animation.cancel());
+  }, [sidebarCollapsed]);
+
   const candidateScopeOptions = useMemo(
     () => [
       { value: "", label: "All candidates" },
@@ -1740,10 +1796,10 @@ function App() {
         label: sidebarCollapsed ? "Expand sidebar" : "Collapse sidebar",
         hint: "Action",
         icon: PanelLeft,
-        run: () => setSidebarCollapsed((collapsed) => !collapsed)
+        run: () => setSidebarCollapsedWithMotion(!sidebarCollapsed)
       }
     ].filter(Boolean) as PaletteCommand[],
-    [isAdmin, sidebarCollapsed]
+    [isAdmin, setSidebarCollapsedWithMotion, sidebarCollapsed]
   );
 
   const filteredPaletteCommands = useMemo(() => {
@@ -2314,15 +2370,23 @@ function App() {
                 className="collapse-button ds-context-trigger"
                 type="button"
                 aria-label={sidebarCollapsed ? "Expand sidebar" : "Collapse sidebar"}
-                onClick={() => setSidebarCollapsed((collapsed) => !collapsed)}
+                onClick={() => setSidebarCollapsedWithMotion(!sidebarCollapsed)}
                 title={sidebarCollapsed ? "Expand sidebar" : "Collapse sidebar"}
               >
                 {sidebarCollapsed ? <ChevronRight size={16} /> : <ChevronLeft size={16} />}
               </button>
             </header>
 
-            <nav className="ds-side-nav atlas-side-nav" aria-label="Primary" data-ds-scrollbar>
-              <button className="sidebar-search atlas-side-search ds-top-action" type="button" aria-label="Quick search" title={sidebarCollapsed ? "Quick search" : undefined} onClick={() => setPaletteOpen(true)}>
+            <nav ref={sidebarNavRef} className="ds-side-nav atlas-side-nav" aria-label="Primary" data-ds-scrollbar>
+              <button
+                className="sidebar-search atlas-side-search ds-top-action"
+                type="button"
+                aria-label="Quick search"
+                aria-hidden={sidebarCollapsed}
+                tabIndex={sidebarCollapsed ? -1 : undefined}
+                title={!sidebarCollapsed ? "Quick search" : undefined}
+                onClick={() => setPaletteOpen(true)}
+              >
                 <Search size={16} />
                 <span>Quick search...</span>
                 <kbd>Ctrl K</kbd>
@@ -2331,6 +2395,7 @@ function App() {
               <div className="ds-side-section-label">Workflow</div>
               <button
                 className={`ds-side-item ${activeTab === "intake" ? "is-active" : ""}`}
+                data-sidebar-rail-item="jobs"
                 type="button"
                 aria-label="Jobs"
                 title={sidebarCollapsed ? "Jobs" : undefined}
@@ -2368,24 +2433,25 @@ function App() {
               {isAdmin && (
                 <>
                   <div className="ds-side-section-label">System</div>
-                  <button className={`ds-side-item ${activeTab === "search" ? "is-active" : ""}`} type="button" aria-label="Candidate Search" title={sidebarCollapsed ? "Candidate Search" : undefined} aria-current={activeTab === "search" ? "page" : undefined} onClick={() => setActiveTab("search")}>
+                  <button className={`ds-side-item ${activeTab === "search" ? "is-active" : ""}`} data-sidebar-rail-item="candidate-search" type="button" aria-label="Candidate Search" title={sidebarCollapsed ? "Candidate Search" : undefined} aria-current={activeTab === "search" ? "page" : undefined} onClick={() => setActiveTab("search")}>
                     <Search className="ds-side-icon" aria-hidden="true" />
                     <span className="ds-side-item-label">Candidate Search</span>
                   </button>
-                  <button className={`ds-side-item ${activeTab === "system" && systemView === "resume-files" ? "is-active" : ""}`} type="button" aria-label="Resume Files" title={sidebarCollapsed ? "Resume Files" : undefined} onClick={() => { setActiveTab("system"); setSystemView("resume-files"); }}>
+                  <button className={`ds-side-item ${activeTab === "system" && systemView === "resume-files" ? "is-active" : ""}`} data-sidebar-rail-item="resume-files" type="button" aria-label="Resume Files" title={sidebarCollapsed ? "Resume Files" : undefined} onClick={() => { setActiveTab("system"); setSystemView("resume-files"); }}>
                     <FileText className="ds-side-icon" aria-hidden="true" />
                     <span className="ds-side-item-label">Resume Files</span>
                   </button>
-                  <button className={`ds-side-item ${activeTab === "system" && systemView === "vector-store" ? "is-active" : ""}`} type="button" aria-label="Vector Store" title={sidebarCollapsed ? "Vector Store" : undefined} onClick={() => { setActiveTab("system"); setSystemView("vector-store"); }}>
+                  <button className={`ds-side-item ${activeTab === "system" && systemView === "vector-store" ? "is-active" : ""}`} data-sidebar-rail-item="vector-store" type="button" aria-label="Vector Store" title={sidebarCollapsed ? "Vector Store" : undefined} onClick={() => { setActiveTab("system"); setSystemView("vector-store"); }}>
                     <Database className="ds-side-icon" aria-hidden="true" />
                     <span className="ds-side-item-label">Vector Store</span>
                   </button>
-                  <button className={`ds-side-item ${activeTab === "system" && systemView === "api-health" ? "is-active" : ""}`} type="button" aria-label="API Health" title={sidebarCollapsed ? "API Health" : undefined} onClick={() => { setActiveTab("system"); setSystemView("api-health"); }}>
+                  <button className={`ds-side-item ${activeTab === "system" && systemView === "api-health" ? "is-active" : ""}`} data-sidebar-rail-item="api-health" type="button" aria-label="API Health" title={sidebarCollapsed ? "API Health" : undefined} onClick={() => { setActiveTab("system"); setSystemView("api-health"); }}>
                     <ShieldCheck className="ds-side-icon" aria-hidden="true" />
                     <span className="ds-side-item-label">API Health</span>
                   </button>
                   <button
                     className={`ds-side-item ${activeTab === "admin" ? "is-active" : ""}`}
+                    data-sidebar-rail-item="admin-console"
                     type="button"
                     aria-label="Admin Console"
                     title={sidebarCollapsed ? "Admin Console" : undefined}
@@ -2395,7 +2461,7 @@ function App() {
                     aria-current={activeTab === "admin" ? "page" : undefined}
                     onClick={() => {
                       if (sidebarCollapsed) {
-                        setSidebarCollapsed(false);
+                        setSidebarCollapsedWithMotion(false);
                         return;
                       }
                       if (activeTab === "admin") {
@@ -2586,7 +2652,7 @@ function App() {
           <header className="dashboard-header ds-bar">
             <div className="header-left">
               {sidebarCollapsed && (
-                <button className="mobile-sidebar-expand ds-context-trigger" type="button" aria-label="Expand sidebar" onClick={() => setSidebarCollapsed(false)}>
+                <button className="mobile-sidebar-expand ds-context-trigger" type="button" aria-label="Expand sidebar" onClick={() => setSidebarCollapsedWithMotion(false)}>
                   <ChevronRight size={16} />
                 </button>
               )}
