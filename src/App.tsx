@@ -43,6 +43,9 @@ import { BulkImportPanel } from "./BulkImportPanel";
 import { BulkCliGuide } from "./BulkCliGuide";
 import { BulkPipelineControls } from "./BulkPipelineControls";
 import { BulkPipelineDashboard } from "./BulkPipelineDashboard";
+import { AppFooter } from "./AppFooter";
+import { ContentManager } from "./ContentManager";
+import { ContentWorkspace } from "./ContentWorkspace";
 import {
   SENIORITY_OPTIONS,
   type CandidateExperience,
@@ -71,6 +74,10 @@ import {
   type JobPostingStatus,
   type JobWorkArrangement
 } from "../shared/jobPosting";
+import {
+  isFooterContentView,
+  type FooterContentView
+} from "../shared/contentPage";
 import { MarkdownContent } from "./MarkdownContent";
 import { MarkdownEditor } from "./MarkdownEditor";
 import { SystemWorkspace } from "./SystemWorkspace";
@@ -108,8 +115,8 @@ import {
   verifyIntakeAccess
 } from "./lib/api";
 
-type AppTab = "intake" | "review" | "search" | "system" | "admin";
-type AdminView = "setup" | "pipeline" | "workers" | "cli" | "bulk" | "bigparser";
+type AppTab = "intake" | "review" | "search" | "system" | "admin" | "content";
+type AdminView = "setup" | "pipeline" | "workers" | "cli" | "bulk" | "bigparser" | "content";
 type AsyncStatus = "idle" | "working" | "done" | "error";
 type AuthStatus = "loading" | "anonymous" | "authenticated";
 type LoginIntent = "continue" | "another" | "create";
@@ -318,7 +325,8 @@ const tabLabels: Record<AppTab, string> = {
   review: "Candidate Review",
   search: "Semantic Search",
   system: "System",
-  admin: "Admin Console"
+  admin: "Admin Console",
+  content: "Help & Policies"
 };
 
 const emptyBigParserForm: BigParserTestInput = {
@@ -1141,7 +1149,14 @@ const CandidateDetailPanel = ({
 };
 
 function App() {
-  const [activeTab, setActiveTab] = useState<AppTab>("intake");
+  const requestedContentView = new URLSearchParams(window.location.search).get("page");
+  const initialContentView: FooterContentView = isFooterContentView(requestedContentView)
+    ? requestedContentView
+    : "support";
+  const [activeTab, setActiveTab] = useState<AppTab>(
+    isFooterContentView(requestedContentView) ? "content" : "intake"
+  );
+  const [contentView, setContentView] = useState<FooterContentView>(initialContentView);
   const [systemView, setSystemView] = useState<SystemView>("resume-files");
   const [adminView, setAdminView] = useState<AdminView>("setup");
   const [adminMenuExpanded, setAdminMenuExpanded] = useState(false);
@@ -2088,6 +2103,36 @@ function App() {
     recordActivity("Job context", "done", "Returned to open positions.");
   };
 
+  const openCareers = () => {
+    resetIntakeApplication();
+    setActiveIntakeJob(null);
+    setActiveTab("intake");
+    window.history.replaceState(null, "", window.location.pathname);
+  };
+
+  const openContent = (view: FooterContentView) => {
+    setContentView(view);
+    setActiveTab("content");
+    const params = new URLSearchParams({ page: view });
+    window.history.replaceState(null, "", `${window.location.pathname}?${params}`);
+  };
+
+  const openSystemStatus = () => {
+    if (!isAdmin) return;
+    setSystemView("api-health");
+    setActiveTab("system");
+    window.history.replaceState(null, "", window.location.pathname);
+  };
+
+  const appFooter = (
+    <AppFooter
+      isAdmin={isAdmin}
+      onCareers={openCareers}
+      onContent={openContent}
+      onSystemStatus={openSystemStatus}
+    />
+  );
+
   useEffect(() => {
     if (activeTab !== "intake" || !uploadRootRef.current) return;
 
@@ -2294,28 +2339,31 @@ function App() {
   };
 
   if (authStatus === "loading" && !currentUser) {
-    return <AuthLoadingPage />;
+    return <div className="app-shell app-shell--standalone"><AuthLoadingPage />{appFooter}</div>;
   }
 
   if (!isAuthenticated && requestedJobId && !activeIntakeJob && intakeJobStatus !== "error") {
-    return <AuthLoadingPage />;
+    return <div className="app-shell app-shell--standalone"><AuthLoadingPage />{appFooter}</div>;
   }
 
   if (!isAuthenticated && activeIntakeJob && !intakeVerified) {
     return (
-      <IntakeVerificationPage
-        job={activeIntakeJob}
-        captchaSiteKey={captchaSiteKey}
-        captchaStatus={captchaStatus}
-        verificationStatus={intakeVerificationStatus}
-        resetSignal={captchaResetSignal}
-        onToken={(token) => void handleIntakeVerification(token)}
-        onError={(message) => {
-          setIntakeVerificationStatus("error");
-          if (message.includes("script") || message.includes("loaded")) setCaptchaStatus("error");
-          recordActivity("Applicant verification", "error", message);
-        }}
-      />
+      <div className="app-shell app-shell--standalone">
+        <IntakeVerificationPage
+          job={activeIntakeJob}
+          captchaSiteKey={captchaSiteKey}
+          captchaStatus={captchaStatus}
+          verificationStatus={intakeVerificationStatus}
+          resetSignal={captchaResetSignal}
+          onToken={(token) => void handleIntakeVerification(token)}
+          onError={(message) => {
+            setIntakeVerificationStatus("error");
+            if (message.includes("script") || message.includes("loaded")) setCaptchaStatus("error");
+            recordActivity("Applicant verification", "error", message);
+          }}
+        />
+        {appFooter}
+      </div>
     );
   }
 
@@ -2336,18 +2384,21 @@ function App() {
 
   if (anonymousGate) {
     return (
-      <AuthPage
-        title={anonymousGate.title}
-        body={anonymousGate.body}
-        authStatus={authStatus}
-        accountHint={loginHint}
-        googleSignInStatus={googleSignInStatus}
-        onContinue={() => handleSignIn(loginHint ? "continue" : "another")}
-        onAnotherAccount={() => handleSignIn("another")}
-        onCreateAccount={() => handleSignIn("create")}
-        onClearAccount={() => void handleClearLoginHint()}
-        onBack={activeIntakeJob ? () => setActiveTab("intake") : undefined}
-      />
+      <div className="app-shell app-shell--standalone">
+        <AuthPage
+          title={anonymousGate.title}
+          body={anonymousGate.body}
+          authStatus={authStatus}
+          accountHint={loginHint}
+          googleSignInStatus={googleSignInStatus}
+          onContinue={() => handleSignIn(loginHint ? "continue" : "another")}
+          onAnotherAccount={() => handleSignIn("another")}
+          onCreateAccount={() => handleSignIn("create")}
+          onClearAccount={() => void handleClearLoginHint()}
+          onBack={activeIntakeJob ? () => setActiveTab("intake") : undefined}
+        />
+        {appFooter}
+      </div>
     );
   }
 
@@ -2555,6 +2606,18 @@ function App() {
                       }}
                     >
                       <span className="ds-side-subitem-label">BigParser Test</span>
+                    </button>
+                    <button
+                      className={`ds-side-subitem ${adminView === "content" ? "is-active" : ""}`}
+                      type="button"
+                      aria-current={activeTab === "admin" && adminView === "content" ? "page" : undefined}
+                      onClick={() => {
+                        setActiveTab("admin");
+                        setAdminView("content");
+                        setAdminMenuExpanded(true);
+                      }}
+                    >
+                      <span className="ds-side-subitem-label">Help content</span>
                     </button>
                   </div>
                 </>
@@ -3477,21 +3540,28 @@ function App() {
             </div>
           )}
 
+          {activeTab === "content" && (
+            <div className="content-page-layout">
+              <ContentWorkspace view={contentView} />
+            </div>
+          )}
+
           {activeTab === "admin" && isAdmin && (
             <section className="admin-layout">
               <div className="panel admin-panel ds-panel">
                 <div className="panel-heading ds-panel__header">
                   <div>
                     <span className="eyebrow ds-eyebrow">Admin</span>
-                    <h2>{adminView === "pipeline" ? "Pipeline dashboard" : adminView === "workers" ? "Worker controls" : adminView === "cli" ? "CLI download & guide" : adminView === "bigparser" ? "BigParser Test" : adminView === "bulk" ? "Bulk Import" : "Recruiting setup"}</h2>
+                    <h2>{adminView === "pipeline" ? "Pipeline dashboard" : adminView === "workers" ? "Worker controls" : adminView === "cli" ? "CLI download & guide" : adminView === "bigparser" ? "BigParser Test" : adminView === "bulk" ? "Bulk Import" : adminView === "content" ? "Help content" : "Recruiting setup"}</h2>
                   </div>
-                  {adminView === "pipeline" ? <Activity size={20} /> : adminView === "workers" ? <SlidersHorizontal size={20} /> : adminView === "cli" ? <Terminal size={20} /> : adminView === "bigparser" ? <Database size={20} /> : adminView === "bulk" ? <UploadCloud size={20} /> : <Settings size={20} />}
+                  {adminView === "pipeline" ? <Activity size={20} /> : adminView === "workers" ? <SlidersHorizontal size={20} /> : adminView === "cli" ? <Terminal size={20} /> : adminView === "bigparser" ? <Database size={20} /> : adminView === "bulk" ? <UploadCloud size={20} /> : adminView === "content" ? <FileText size={20} /> : <Settings size={20} />}
                 </div>
 
                 {adminView === "pipeline" && <div className="admin-section ds-panel__section"><BulkPipelineDashboard /></div>}
                 {adminView === "workers" && <div className="admin-section ds-panel__section"><BulkPipelineControls /></div>}
                 {adminView === "cli" && <div className="admin-section ds-panel__section"><BulkCliGuide /></div>}
                 {adminView === "bulk" && <BulkImportPanel jobs={jobs} />}
+                {adminView === "content" && <div className="admin-section ds-panel__section"><ContentManager /></div>}
 
                 {adminView === "setup" && (
                   <>
@@ -4019,6 +4089,8 @@ function App() {
           </span>
         </section>
       </section>
+
+      {appFooter}
 
       {paletteOpen && (
         <div className="ds-modal-overlay is-open atlas-command-overlay" onClick={() => setPaletteOpen(false)}>

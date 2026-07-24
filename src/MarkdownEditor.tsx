@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useRef, useState, type ChangeEvent } from "react";
 import { MarkdownContent } from "./MarkdownContent";
 
 interface MarkdownEditorProps {
@@ -6,6 +6,8 @@ interface MarkdownEditorProps {
   value: string;
   onChange: (value: string) => void;
   placeholder?: string;
+  allowYoutube?: boolean;
+  allowTextImport?: boolean;
 }
 
 type Edit = {
@@ -14,9 +16,17 @@ type Edit = {
   selectionEnd: number;
 };
 
-export function MarkdownEditor({ label, value, onChange, placeholder }: MarkdownEditorProps) {
+export function MarkdownEditor({
+  label,
+  value,
+  onChange,
+  placeholder,
+  allowYoutube = false,
+  allowTextImport = false
+}: MarkdownEditorProps) {
   const [previewing, setPreviewing] = useState(false);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const textFileRef = useRef<HTMLInputElement>(null);
 
   const commitEdit = ({ text, selectionStart, selectionEnd }: Edit) => {
     onChange(text);
@@ -57,6 +67,27 @@ export function MarkdownEditor({ label, value, onChange, placeholder }: Markdown
     });
   };
 
+  const insertYoutube = () => {
+    const url = window.prompt("Paste a YouTube video URL");
+    if (!url?.trim()) return;
+    const textarea = textareaRef.current;
+    const position = textarea?.selectionStart ?? value.length;
+    const leadingBreak = position > 0 && value[position - 1] !== "\n" ? "\n\n" : "";
+    const directive = `${leadingBreak}{{youtube: ${url.trim()}}}\n\n`;
+    commitEdit({
+      text: `${value.slice(0, position)}${directive}${value.slice(position)}`,
+      selectionStart: position + directive.length,
+      selectionEnd: position + directive.length
+    });
+  };
+
+  const importText = async (event: ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    if (!file) return;
+    onChange((await file.text()).slice(0, 100000));
+    event.target.value = "";
+  };
+
   return (
     <div className="markdown-editor ds-field ds-field--full">
       <div className="markdown-editor__heading">
@@ -83,6 +114,26 @@ export function MarkdownEditor({ label, value, onChange, placeholder }: Markdown
           <button type="button" onClick={() => wrapSelection("[", "](https://)", "link text")} disabled={previewing} aria-label="Link">
             Link
           </button>
+          {allowYoutube && (
+            <button type="button" onClick={insertYoutube} disabled={previewing} aria-label="Insert YouTube video">
+              YouTube
+            </button>
+          )}
+          {allowTextImport && (
+            <>
+              <button type="button" onClick={() => textFileRef.current?.click()} disabled={previewing} aria-label="Import text file">
+                Import text
+              </button>
+              <input
+                ref={textFileRef}
+                className="markdown-editor__file-input"
+                type="file"
+                accept=".txt,.md,text/plain,text/markdown"
+                onChange={(event) => void importText(event)}
+                tabIndex={-1}
+              />
+            </>
+          )}
           <span className="markdown-editor__toolbar-spacer" />
           <button
             type="button"
@@ -105,11 +156,13 @@ export function MarkdownEditor({ label, value, onChange, placeholder }: Markdown
             onChange={(event) => onChange(event.target.value)}
             placeholder={placeholder}
             rows={12}
-            maxLength={20000}
+            maxLength={allowTextImport ? 100000 : 20000}
           />
         )}
       </div>
-      <span className="markdown-editor__footer">{value.length.toLocaleString()} / 20,000 characters</span>
+      <span className="markdown-editor__footer">
+        {value.length.toLocaleString()} / {(allowTextImport ? 100000 : 20000).toLocaleString()} characters
+      </span>
     </div>
   );
 }

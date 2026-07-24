@@ -1,6 +1,7 @@
 import type { CandidateProfile, StoredCandidate } from "../../shared/candidate";
 import type { ResumeFieldConfig } from "../../shared/fieldConfig";
 import type { JobPosting, JobPostingInput } from "../../shared/jobPosting";
+import type { ContentPage, ContentPageInput, ContentType } from "../../shared/contentPage";
 
 export interface ExtractResponse {
   profile: CandidateProfile;
@@ -42,6 +43,14 @@ export interface JobPostingsResponse {
 
 export interface JobPostingResponse {
   job: JobPosting;
+}
+
+export interface ContentPagesResponse {
+  pages: ContentPage[];
+}
+
+export interface ContentPageResponse {
+  page: ContentPage;
 }
 
 export interface IntakeContextResponse {
@@ -488,6 +497,29 @@ export const fetchSystemView = async (view: SystemView, page = 1): Promise<Syste
   const params = new URLSearchParams({ view, page: String(page) });
   return readJson(await fetch(`/api/admin/system?${params}`, { credentials: "same-origin" }));
 };
+
+export const fetchContentPages = async (
+  options: { slug?: string; contentType?: ContentType } = {}
+): Promise<ContentPagesResponse> => {
+  const params = new URLSearchParams();
+  if (options.slug) params.set("slug", options.slug);
+  if (options.contentType) params.set("type", options.contentType);
+  return readJson(await fetch(`/api/content-pages?${params}`, { credentials: "same-origin" }));
+};
+
+export const fetchAdminContentPages = async (): Promise<ContentPagesResponse> =>
+  readJson(await fetch("/api/admin/content-pages", { credentials: "same-origin" }));
+
+export const saveContentPage = async (
+  input: ContentPageInput,
+  id?: string
+): Promise<ContentPageResponse> =>
+  readJson(await fetch("/api/admin/content-pages", {
+    method: id ? "PUT" : "POST",
+    credentials: "same-origin",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(id ? { id, ...input } : input)
+  }));
 
 export const updateBulkPipelineSettings = async (settings: Partial<BulkPipelineSettings>): Promise<{ settings: BulkPipelineSettings; applied: boolean }> =>
   readJson(await fetch("/api/admin/bulk-pipeline", {
