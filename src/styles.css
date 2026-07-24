@@ -70,6 +70,7 @@ a:focus-visible {
 .workspace {
   display: grid;
   grid-template-columns: var(--ds-side-panel-width) minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
   block-size: 100%;
   min-block-size: 0;
   overflow: hidden;
