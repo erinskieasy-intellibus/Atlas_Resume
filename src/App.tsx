@@ -2124,9 +2124,10 @@ function App() {
     window.history.replaceState(null, "", window.location.pathname);
   };
 
-  const appFooter = (
+  const renderAppFooter = (sidebarState: "none" | "expanded" | "collapsed" = "none") => (
     <AppFooter
       isAdmin={isAdmin}
+      sidebarState={sidebarState}
       onCareers={openCareers}
       onContent={openContent}
       onSystemStatus={openSystemStatus}
@@ -2339,11 +2340,11 @@ function App() {
   };
 
   if (authStatus === "loading" && !currentUser) {
-    return <div className="app-shell app-shell--standalone"><AuthLoadingPage />{appFooter}</div>;
+    return <div className="app-shell app-shell--standalone"><AuthLoadingPage />{renderAppFooter()}</div>;
   }
 
   if (!isAuthenticated && requestedJobId && !activeIntakeJob && intakeJobStatus !== "error") {
-    return <div className="app-shell app-shell--standalone"><AuthLoadingPage />{appFooter}</div>;
+    return <div className="app-shell app-shell--standalone"><AuthLoadingPage />{renderAppFooter()}</div>;
   }
 
   if (!isAuthenticated && activeIntakeJob && !intakeVerified) {
@@ -2362,7 +2363,7 @@ function App() {
             recordActivity("Applicant verification", "error", message);
           }}
         />
-        {appFooter}
+        {renderAppFooter()}
       </div>
     );
   }
@@ -2397,7 +2398,7 @@ function App() {
           onClearAccount={() => void handleClearLoginHint()}
           onBack={activeIntakeJob ? () => setActiveTab("intake") : undefined}
         />
-        {appFooter}
+        {renderAppFooter()}
       </div>
     );
   }
@@ -4090,7 +4091,7 @@ function App() {
         </section>
       </section>
 
-      {appFooter}
+      {renderAppFooter(sidebarCollapsed ? "collapsed" : "expanded")}
 
       {paletteOpen && (
         <div className="ds-modal-overlay is-open atlas-command-overlay" onClick={() => setPaletteOpen(false)}>

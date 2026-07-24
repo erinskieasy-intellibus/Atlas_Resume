@@ -106,26 +106,39 @@ a:focus-visible {
 }
 
 .app-footer {
+  --app-footer-content-offset: 0px;
   position: relative;
   z-index: 30;
-  justify-content: space-between;
-  gap: 16px;
+  display: grid;
+  grid-template-columns: var(--app-footer-content-offset) minmax(0, 1fr);
   min-inline-size: 0;
   min-block-size: 48px;
-  padding-inline: 16px;
   border-block-start: 1px solid var(--ds-color-border-subtle);
   background: var(--ds-color-surface-raised);
+  transition: grid-template-columns var(--ds-motion-panel);
+}
+
+.app-footer--sidebar-expanded {
+  --app-footer-content-offset: var(--ds-side-panel-width);
+}
+
+.app-footer--sidebar-collapsed {
+  --app-footer-content-offset: 56px;
 }
 
 .app-footer__copyright {
-  flex: 0 0 auto;
-  color: var(--ds-color-text-muted);
+  position: absolute;
+  inset-inline-start: 16px;
+  inset-block-start: 50%;
+  z-index: 1;
   white-space: nowrap;
+  transform: translateY(-50%);
 }
 
 .app-footer__links {
-  display: flex;
-  align-items: center;
+  grid-column: 2;
+  justify-self: center;
+  max-inline-size: 100%;
   min-inline-size: 0;
   overflow-x: auto;
   scrollbar-width: none;
@@ -2121,6 +2134,10 @@ a:focus-visible {
 }
 
 @media (max-width: 900px) {
+  .app-footer {
+    --app-footer-content-offset: 0px;
+  }
+
   .workspace,
   .workspace.sidebar-collapsed {
     grid-template-columns: minmax(0, 1fr);
@@ -2159,7 +2176,7 @@ a:focus-visible {
 
 @media (max-width: 720px) {
   .app-footer {
-    padding-inline: 8px;
+    padding-inline: 0;
   }
 
   .app-footer__copyright {
