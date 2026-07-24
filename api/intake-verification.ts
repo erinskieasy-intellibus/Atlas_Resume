@@ -6,6 +6,7 @@ import {
 } from "./lib/captcha.js";
 import { badRequest, json, methodNotAllowed, serverError } from "./lib/http.js";
 import { getOpenJobPosting, UUID_PATTERN } from "./lib/jobPostings.js";
+import { getCurrentUser } from "./lib/auth.js";
 
 interface VerificationRequestBody {
   jobPostingId?: unknown;
@@ -37,7 +38,8 @@ export async function POST(request: Request) {
     }
 
     phase = "job_lookup";
-    const job = await getOpenJobPosting(jobId);
+    const user = await getCurrentUser(request);
+    const job = await getOpenJobPosting(jobId, { includeInternal: user?.is_admin === true });
     if (!job) {
       return badRequest("This application link is not open.", undefined, phase);
     }

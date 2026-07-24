@@ -37,7 +37,7 @@ import {
   UsersRound,
   X
 } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { BulkImportPanel } from "./BulkImportPanel";
 import { BulkCliGuide } from "./BulkCliGuide";
 import { BulkPipelineControls } from "./BulkPipelineControls";
@@ -60,12 +60,18 @@ import {
   type ResumeFieldConfig
 } from "../shared/fieldConfig";
 import {
+  JOB_EMPLOYMENT_TYPES,
   JOB_POSTING_STATUSES,
+  JOB_WORK_ARRANGEMENTS,
   emptyJobPostingInput,
+  type JobEmploymentType,
   type JobPosting,
   type JobPostingInput,
-  type JobPostingStatus
+  type JobPostingStatus,
+  type JobWorkArrangement
 } from "../shared/jobPosting";
+import { MarkdownContent } from "./MarkdownContent";
+import { MarkdownEditor } from "./MarkdownEditor";
 import {
   ApiError,
   type AuthUser,
@@ -339,6 +345,15 @@ const formatEndpoint = (endpoint: string) => {
 };
 
 const formatPhase = (phase?: string) => (phase ? phase.replace(/_/g, " ") : undefined);
+const formatJobOption = (value: string | null) =>
+  value ? `${value.charAt(0).toUpperCase()}${value.slice(1)}` : "Not specified";
+const summarizeMarkdown = (value: string) =>
+  value
+    .replace(/\[([^\]]+)\]\([^)]+\)/g, "$1")
+    .replace(/^[#>*+-]+\s+/gm, "")
+    .replace(/[*_`~]/g, "")
+    .replace(/\s+/g, " ")
+    .trim();
 
 const getErrorActivity = (error: unknown, fallback: string) => {
   if (error instanceof ApiError) {
@@ -453,12 +468,20 @@ const SelectMenu = ({
   id,
   value,
   options,
-  onChange
+  onChange,
+  className = "",
+  triggerClassName = "",
+  triggerContent,
+  ariaLabel
 }: {
   id: string;
   value: string;
   options: SelectMenuOption[];
   onChange: (value: string) => void;
+  className?: string;
+  triggerClassName?: string;
+  triggerContent?: ReactNode;
+  ariaLabel?: string;
 }) => {
   const rootRef = useRef<HTMLDivElement | null>(null);
   const triggerRef = useRef<HTMLButtonElement | null>(null);
@@ -500,10 +523,11 @@ const SelectMenu = ({
   }, [open]);
 
   return (
-    <div className={`ds-select-menu ${open ? "is-open" : ""}`} data-ds-select-menu ref={rootRef}>
+    <div className={`ds-select-menu ${className} ${open ? "is-open" : ""}`} data-ds-select-menu ref={rootRef}>
       <button
-        className="ds-select-trigger"
+        className={`ds-select-trigger ${triggerClassName}`}
         type="button"
+        aria-label={ariaLabel}
         aria-haspopup="listbox"
         aria-expanded={open}
         aria-controls={id}
@@ -516,8 +540,12 @@ const SelectMenu = ({
           }
         }}
       >
-        <span className="ds-select-value">{selected?.label ?? "Select"}</span>
-        <i className="ds-select-chevron" aria-hidden="true"></i>
+        {triggerContent ?? (
+          <>
+            <span className="ds-select-value">{selected?.label ?? "Select"}</span>
+            <i className="ds-select-chevron" aria-hidden="true"></i>
+          </>
+        )}
       </button>
       <div
         className={`ds-select-popover ${open ? "is-open" : ""}`}
@@ -1063,6 +1091,7 @@ function App() {
   const [jobForm, setJobForm] = useState<JobPostingInput>(emptyJobPostingInput);
   const [editingJobId, setEditingJobId] = useState<string | null>(null);
   const [searchJobPostingId, setSearchJobPostingId] = useState("");
+  const [searchViewMode, setSearchViewMode] = useState<"list" | "grid">("list");
   const [activeIntakeJob, setActiveIntakeJob] = useState<JobPosting | null>(null);
   const [expandedJobId, setExpandedJobId] = useState<string | null>(null);
   const [intakeJobStatus, setIntakeJobStatus] = useState<AsyncStatus>("idle");
@@ -1099,9 +1128,23 @@ function App() {
       activeTab === "admin" ||
       (activeTab === "intake" && !activeIntakeJob && (!requestedJobId || intakeJobStatus === "error")));
   const requiresCaptcha = !isAuthenticated;
-  const openJobs = useMemo(() => jobs.filter((job) => job.status === "open"), [jobs]);
+  const openJobs = useMemo(
+    () => jobs.filter((job) => job.status === "open" && (isAdmin || !job.isInternal)),
+    [isAdmin, jobs]
+  );
   const selectedSearchJob = jobs.find((job) => job.id === searchJobPostingId) ?? null;
   const scopeLabel = selectedSearchJob?.title || "All Candidates";
+  const candidateScopeOptions = useMemo(
+    () => [
+      { value: "", label: "All candidates" },
+      ...jobs.map((job) => ({ value: job.id, label: job.title }))
+    ],
+    [jobs]
+  );
+  const handleCandidateScopeChange = (nextValue: string) => {
+    setSearchJobPostingId(nextValue);
+    setSelectedCandidate(null);
+  };
   const isWorking =
     extractStatus === "working" ||
     saveStatus === "working" ||
@@ -1169,6 +1212,9 @@ function App() {
       title: job.title,
       shortDescription: job.shortDescription,
       externalPostUrl: job.externalPostUrl ?? "",
+      workArrangement: job.workArrangement ?? "",
+      employmentType: job.employmentType ?? "",
+      isInternal: job.isInternal,
       status: job.status
     });
   };
@@ -2422,10 +2468,24 @@ function App() {
                   <ChevronRight size={16} />
                 </button>
               )}
-              <button className="scope-switch ds-top-action" type="button" onClick={() => setActiveTab("search")}>
-                <span>{scopeLabel}</span>
-                <ChevronsUpDown size={16} />
-              </button>
+              <SelectMenu
+                id="header-candidate-scope-menu"
+                value={searchJobPostingId}
+                options={candidateScopeOptions}
+                onChange={(nextValue) => {
+                  setActiveTab("search");
+                  handleCandidateScopeChange(nextValue);
+                }}
+                className="scope-switch-menu"
+                triggerClassName="scope-switch ds-top-action"
+                triggerContent={
+                  <>
+                    <span>{scopeLabel}</span>
+                    <ChevronsUpDown size={16} />
+                  </>
+                }
+                ariaLabel={`Candidate scope: ${scopeLabel}`}
+              />
             </div>
             <strong>{tabLabels[activeTab]}</strong>
             <div className="header-actions ds-bar__group">
@@ -2455,17 +2515,46 @@ function App() {
                 placeholder={isAuthenticated ? "Search candidates, roles, skills..." : "Sign in to search saved candidates..."}
               />
             </label>
-            <button className="toolbar-button ds-context-trigger" type="button" aria-label="Filter">
-              <ListFilter size={16} />
-            </button>
-            <button className="toolbar-button ds-context-trigger" type="button" aria-label="Grid view">
+            <SelectMenu
+              id="toolbar-candidate-scope-menu"
+              value={searchJobPostingId}
+              options={candidateScopeOptions}
+              onChange={(nextValue) => {
+                setActiveTab("search");
+                handleCandidateScopeChange(nextValue);
+              }}
+              className="toolbar-scope-menu"
+              triggerClassName="toolbar-button ds-context-trigger"
+              triggerContent={<ListFilter size={16} />}
+              ariaLabel={`Filter by candidate scope: ${scopeLabel}`}
+            />
+            <button
+              className={`toolbar-button ds-context-trigger ${searchViewMode === "grid" ? "active" : ""}`}
+              type="button"
+              aria-label="Grid view"
+              aria-pressed={searchViewMode === "grid"}
+              onClick={() => setSearchViewMode("grid")}
+            >
               <Grid2X2 size={16} />
             </button>
-            <button className="toolbar-button active ds-context-trigger" type="button" aria-label="List view">
+            <button
+              className={`toolbar-button ds-context-trigger ${searchViewMode === "list" ? "active" : ""}`}
+              type="button"
+              aria-label="List view"
+              aria-pressed={searchViewMode === "list"}
+              onClick={() => setSearchViewMode("list")}
+            >
               <List size={16} />
             </button>
-            <button className="new-button ds-button ds-button--primary" type="button" onClick={() => setActiveTab("intake")}>
-              <span>Add Resume</span>
+            <button
+              className="new-button ds-button ds-button--primary"
+              type="button"
+              onClick={() => {
+                setActiveTab("search");
+                void handleSearch();
+              }}
+            >
+              <span>Search Candidates</span>
               <ChevronRight size={16} />
             </button>
           </section>}
@@ -2529,7 +2618,7 @@ function App() {
                                 <span className="ds-job__team">Applications open</span>
                               </span>
                               <span className="ds-job__summary-copy">
-                                {job.shortDescription || "View the role and apply with your resume."}
+                                {summarizeMarkdown(job.shortDescription) || "View the role and apply with your resume."}
                               </span>
                               <span className="ds-job__chevron" aria-hidden="true" />
                             </button>
@@ -2549,11 +2638,15 @@ function App() {
                             <div className="ds-job__details-inner">
                               <div className="ds-job__expanded-copy">
                                 <h2>About this role</h2>
-                                <p>{job.shortDescription || "Full role details are available during the application process."}</p>
+                                <MarkdownContent>
+                                  {job.shortDescription || "Full role details are available during the application process."}
+                                </MarkdownContent>
                               </div>
                               <dl className="ds-job__meta-grid">
                                 <div><dt>Status</dt><dd>Open</dd></div>
                                 <div><dt>Posted</dt><dd>{formatJobDate(job.createdAt)}</dd></div>
+                                <div><dt>Work location</dt><dd>{formatJobOption(job.workArrangement)}</dd></div>
+                                <div><dt>Employment</dt><dd>{formatJobOption(job.employmentType)}</dd></div>
                               </dl>
                               <div className="ds-job__details-action">
                                 <button
@@ -2599,15 +2692,17 @@ function App() {
                     <article className="ds-jobs__selected-job">
                       <div className="ds-jobs__selected-description">
                         <h2>About this role</h2>
-                        <p>
+                        <MarkdownContent>
                           {activeIntakeJob.shortDescription ||
                             "Full role details are available from the original job posting."}
-                        </p>
+                        </MarkdownContent>
                       </div>
 
                       <dl className="ds-job__meta-grid">
                         <div><dt>Status</dt><dd>Open</dd></div>
                         <div><dt>Posted</dt><dd>{formatJobDate(activeIntakeJob.createdAt)}</dd></div>
+                        <div><dt>Work location</dt><dd>{formatJobOption(activeIntakeJob.workArrangement)}</dd></div>
+                        <div><dt>Employment</dt><dd>{formatJobOption(activeIntakeJob.employmentType)}</dd></div>
                       </dl>
 
                       {activeIntakeJob.externalPostUrl && (
@@ -3067,25 +3162,7 @@ function App() {
                   <Command size={20} />
                 </div>
 
-                {isAuthenticated && (
-                  <div className="scope-select">
-                    <span className="ds-field__label">Candidate scope</span>
-                    <SelectMenu
-                      id="candidate-scope-menu"
-                      value={searchJobPostingId}
-                      options={[
-                        { value: "", label: "All candidates" },
-                        ...jobs.map((job) => ({ value: job.id, label: job.title }))
-                      ]}
-                      onChange={(nextValue) => {
-                        setSearchJobPostingId(nextValue);
-                        setSelectedCandidate(null);
-                      }}
-                    />
-                  </div>
-                )}
-
-                <div className="result-stack">
+                <div className={`result-stack result-stack--${searchViewMode}`}>
                   {savedCandidate && (
                     <div className="saved-banner ds-notice ds-notice--success">
                       <Check size={16} />
@@ -3219,18 +3296,70 @@ function App() {
                             onChange={(value) => setJobForm((current) => ({ ...current, title: value }))}
                             placeholder="Senior Operations Manager"
                           />
-                          <TextAreaField
-                            label="Short job description"
+                          <MarkdownEditor
+                            label="Job description"
                             value={jobForm.shortDescription}
                             onChange={(value) => setJobForm((current) => ({ ...current, shortDescription: value }))}
-                            placeholder="Brief context shown to applicants before they upload a resume."
+                            placeholder={"Describe the opportunity and what makes it compelling.\n\n## What you'll bring\n\n- Add the key qualifications"}
                           />
+                          <label className="field ds-field">
+                            <span className="ds-field__label">Work location</span>
+                            <select
+                              className="ds-field__control"
+                              value={jobForm.workArrangement}
+                              onChange={(event) =>
+                                setJobForm((current) => ({
+                                  ...current,
+                                  workArrangement: event.target.value as JobWorkArrangement | ""
+                                }))
+                              }
+                            >
+                              <option value="">Not specified</option>
+                              {JOB_WORK_ARRANGEMENTS.map((arrangement) => (
+                                <option key={arrangement} value={arrangement}>{formatJobOption(arrangement)}</option>
+                              ))}
+                            </select>
+                          </label>
+                          <label className="field ds-field">
+                            <span className="ds-field__label">Employment type</span>
+                            <select
+                              className="ds-field__control"
+                              value={jobForm.employmentType}
+                              onChange={(event) =>
+                                setJobForm((current) => ({
+                                  ...current,
+                                  employmentType: event.target.value as JobEmploymentType | ""
+                                }))
+                              }
+                            >
+                              <option value="">Not specified</option>
+                              {JOB_EMPLOYMENT_TYPES.map((employmentType) => (
+                                <option key={employmentType} value={employmentType}>{formatJobOption(employmentType)}</option>
+                              ))}
+                            </select>
+                          </label>
                           <TextField
                             label="LinkedIn or social post URL"
                             value={jobForm.externalPostUrl}
                             onChange={(value) => setJobForm((current) => ({ ...current, externalPostUrl: value }))}
                             placeholder="https://www.linkedin.com/posts/..."
                           />
+                          <div className="field ds-field">
+                            <span className="ds-field__label">Visibility</span>
+                            <label className="pipeline-stage-toggle">
+                              <span>
+                                <strong>Internal use only</strong>
+                                <small>Only administrators can view or submit resumes to this job.</small>
+                              </span>
+                              <input
+                                type="checkbox"
+                                checked={jobForm.isInternal}
+                                onChange={(event) =>
+                                  setJobForm((current) => ({ ...current, isInternal: event.target.checked }))
+                                }
+                              />
+                            </label>
+                          </div>
                           <label className="field ds-field">
                             <span className="ds-field__label">Status</span>
                             <select
@@ -3288,9 +3417,12 @@ function App() {
                             >
                               <div>
                                 <strong>{job.title}</strong>
-                                <span>{job.shortDescription || "No description stored."}</span>
+                                <span>{summarizeMarkdown(job.shortDescription) || "No description stored."}</span>
                               </div>
-                              <em className="ds-pill">{job.status}</em>
+                              <span>
+                                {job.isInternal && <em className="ds-pill">Internal</em>}
+                                <em className="ds-pill">{job.status}</em>
+                              </span>
                             </button>
                           ))}
                         </div>

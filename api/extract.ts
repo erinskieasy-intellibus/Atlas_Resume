@@ -4,6 +4,7 @@ import { badRequest, json, methodNotAllowed, serverError } from "./lib/http.js";
 import { getResumeFieldConfig } from "./lib/fieldConfigStore.js";
 import { requireCaptchaForAnonymousRequest } from "./lib/captcha.js";
 import { getOpenJobPosting, UUID_PATTERN } from "./lib/jobPostings.js";
+import { getCurrentUser } from "./lib/auth.js";
 
 export async function POST(request: Request) {
   let phase = "request_form";
@@ -23,7 +24,8 @@ export async function POST(request: Request) {
     }
 
     phase = "job_lookup";
-    const job = await getOpenJobPosting(jobPostingId);
+    const user = await getCurrentUser(request);
+    const job = await getOpenJobPosting(jobPostingId, { includeInternal: user?.is_admin === true });
     if (!job) {
       return badRequest("This job posting is not open.", undefined, phase);
     }

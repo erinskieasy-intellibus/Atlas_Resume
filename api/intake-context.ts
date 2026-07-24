@@ -1,4 +1,5 @@
 import { getOpenJobPosting, UUID_PATTERN } from "./lib/jobPostings.js";
+import { getCurrentUser } from "./lib/auth.js";
 import { badRequest, json, methodNotAllowed, notFound, serverError } from "./lib/http.js";
 
 export async function GET(request: Request) {
@@ -13,7 +14,8 @@ export async function GET(request: Request) {
     }
 
     phase = "job_lookup";
-    const job = await getOpenJobPosting(jobId);
+    const user = await getCurrentUser(request);
+    const job = await getOpenJobPosting(jobId, { includeInternal: user?.is_admin === true });
     if (!job) {
       return notFound("This application link is not open.", phase);
     }

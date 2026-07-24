@@ -244,6 +244,57 @@
   margin-block-start: 6px;
 }
 
+.atlas-markdown > :first-child {
+  margin-block-start: 0;
+}
+
+.atlas-markdown > :last-child {
+  margin-block-end: 0;
+}
+
+.atlas-markdown h1,
+.atlas-markdown h2,
+.atlas-markdown h3,
+.atlas-markdown h4 {
+  margin: 24px 0 8px;
+  color: var(--ds-color-text-strong);
+  font-weight: 650;
+  line-height: 1.3;
+}
+
+.atlas-markdown h1 {
+  font-size: 22px;
+}
+
+.atlas-markdown h2 {
+  font-size: 18px;
+}
+
+.atlas-markdown h3,
+.atlas-markdown h4 {
+  font-size: 16px;
+}
+
+.atlas-markdown ol,
+.atlas-markdown ul {
+  margin: 0 0 12px;
+  padding-inline-start: 22px;
+}
+
+.atlas-markdown a {
+  color: var(--ds-color-accent-border);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.atlas-markdown code {
+  padding: 1px 4px;
+  border-radius: 4px;
+  background: var(--ds-color-surface);
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  font-size: .9em;
+}
+
 .ds-job__meta-grid {
   display: grid;
   grid-template-columns: repeat(4, minmax(120px, 1fr));

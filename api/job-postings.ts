@@ -13,6 +13,9 @@ interface SaveJobPostingRequest {
   title?: unknown;
   shortDescription?: unknown;
   externalPostUrl?: unknown;
+  workArrangement?: unknown;
+  employmentType?: unknown;
+  isInternal?: unknown;
   status?: unknown;
 }
 
@@ -24,7 +27,10 @@ export async function GET(request: Request) {
     if (user instanceof Response) return user;
 
     return json({
-      jobs: await listJobPostings({ onlyOpen: !user.is_admin })
+      jobs: await listJobPostings({
+        onlyOpen: !user.is_admin,
+        includeInternal: user.is_admin
+      })
     });
   } catch (error) {
     return serverError(error, phase);

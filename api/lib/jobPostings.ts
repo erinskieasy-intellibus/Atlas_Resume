@@ -8,7 +8,7 @@ import {
 import { createSupabaseAdmin } from "./supabaseAdmin.js";
 
 export const jobPostingSelect =
-  "id, title, short_description, external_post_url, status, created_at, updated_at";
+  "id, title, short_description, external_post_url, work_arrangement, employment_type, is_internal, status, created_at, updated_at";
 
 export const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
@@ -29,7 +29,9 @@ export const normalizeJobPayload = (value: unknown): JobPostingInput => {
   };
 };
 
-export const listJobPostings = async (options: { onlyOpen?: boolean } = {}): Promise<JobPosting[]> => {
+export const listJobPostings = async (
+  options: { onlyOpen?: boolean; includeInternal?: boolean } = {}
+): Promise<JobPosting[]> => {
   const { client: supabase } = createSupabaseAdmin();
   let query = supabase
     .from("job_postings")
@@ -38,6 +40,9 @@ export const listJobPostings = async (options: { onlyOpen?: boolean } = {}): Pro
 
   if (options.onlyOpen) {
     query = query.eq("status", "open");
+  }
+  if (!options.includeInternal) {
+    query = query.eq("is_internal", false);
   }
 
   const { data, error } = await query;
@@ -57,6 +62,9 @@ export const createJobPosting = async (input: JobPostingInput): Promise<JobPosti
       title: input.title,
       short_description: input.shortDescription,
       external_post_url: input.externalPostUrl || null,
+      work_arrangement: input.workArrangement || null,
+      employment_type: input.employmentType || null,
+      is_internal: input.isInternal,
       status: input.status
     })
     .select(jobPostingSelect)
@@ -77,6 +85,9 @@ export const updateJobPosting = async (id: string, input: JobPostingInput): Prom
       title: input.title,
       short_description: input.shortDescription,
       external_post_url: input.externalPostUrl || null,
+      work_arrangement: input.workArrangement || null,
+      employment_type: input.employmentType || null,
+      is_internal: input.isInternal,
       status: input.status
     })
     .eq("id", id)
@@ -90,14 +101,22 @@ export const updateJobPosting = async (id: string, input: JobPostingInput): Prom
   return data ? storedToJobPosting(data as StoredJobPosting) : null;
 };
 
-export const getOpenJobPosting = async (id: string): Promise<JobPosting | null> => {
+export const getOpenJobPosting = async (
+  id: string,
+  options: { includeInternal?: boolean } = {}
+): Promise<JobPosting | null> => {
   const { client: supabase } = createSupabaseAdmin();
-  const { data, error } = await supabase
+  let query = supabase
     .from("job_postings")
     .select(jobPostingSelect)
     .eq("id", id)
-    .eq("status", "open")
-    .maybeSingle();
+    .eq("status", "open");
+
+  if (!options.includeInternal) {
+    query = query.eq("is_internal", false);
+  }
+
+  const { data, error } = await query.maybeSingle();
 
   if (error) {
     throw new Error(error.message);
