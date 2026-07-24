@@ -1,5 +1,5 @@
 import { createEmbedding } from "./lib/openai.js";
-import { requireAuthenticatedUser } from "./lib/auth.js";
+import { requireAdminUser } from "./lib/auth.js";
 import { createSupabaseAdmin } from "./lib/supabaseAdmin.js";
 import { badRequest, json, methodNotAllowed, serverError } from "./lib/http.js";
 import { UUID_PATTERN } from "./lib/jobPostings.js";
@@ -15,7 +15,7 @@ export async function POST(request: Request) {
   let phase = "parse_request";
 
   try {
-    const user = await requireAuthenticatedUser(request);
+    const user = await requireAdminUser(request);
     if (user instanceof Response) return user;
 
     const body = (await request.json()) as SearchRequest;

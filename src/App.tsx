@@ -73,6 +73,7 @@ import {
 } from "../shared/jobPosting";
 import { MarkdownContent } from "./MarkdownContent";
 import { MarkdownEditor } from "./MarkdownEditor";
+import { SystemWorkspace } from "./SystemWorkspace";
 import {
   ApiError,
   type AuthUser,
@@ -81,6 +82,7 @@ import {
   type BigParserTestResponse,
   type BigParserTestRow,
   type LoginAccountHint,
+  type SystemView,
   claimBigParserBlankColumn,
   clearLoginHint,
   exchangeGoogleCredential,
@@ -106,7 +108,7 @@ import {
   verifyIntakeAccess
 } from "./lib/api";
 
-type AppTab = "intake" | "review" | "search" | "admin";
+type AppTab = "intake" | "review" | "search" | "system" | "admin";
 type AdminView = "setup" | "pipeline" | "workers" | "cli" | "bulk" | "bigparser";
 type AsyncStatus = "idle" | "working" | "done" | "error";
 type AuthStatus = "loading" | "anonymous" | "authenticated";
@@ -315,6 +317,7 @@ const tabLabels: Record<AppTab, string> = {
   intake: "Jobs",
   review: "Candidate Review",
   search: "Semantic Search",
+  system: "System",
   admin: "Admin Console"
 };
 
@@ -576,6 +579,94 @@ const SelectMenu = ({
           <span className="ds-scrollbar__thumb"></span>
         </span>
       </div>
+    </div>
+  );
+};
+
+const JobFiltersMenu = ({
+  workArrangement,
+  employmentType,
+  onWorkArrangementChange,
+  onEmploymentTypeChange
+}: {
+  workArrangement: JobWorkArrangement | "";
+  employmentType: JobEmploymentType | "";
+  onWorkArrangementChange: (value: JobWorkArrangement | "") => void;
+  onEmploymentTypeChange: (value: JobEmploymentType | "") => void;
+}) => {
+  const rootRef = useRef<HTMLDivElement | null>(null);
+  const [open, setOpen] = useState(false);
+  const activeCount = Number(Boolean(workArrangement)) + Number(Boolean(employmentType));
+  const label = activeCount
+    ? [workArrangement && formatJobOption(workArrangement), employmentType && formatJobOption(employmentType)]
+        .filter(Boolean)
+        .join(" · ")
+    : "All jobs";
+
+  useEffect(() => {
+    if (!open) return;
+    const onPointerDown = (event: PointerEvent) => {
+      if (!rootRef.current?.contains(event.target as Node)) setOpen(false);
+    };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setOpen(false);
+    };
+    document.addEventListener("pointerdown", onPointerDown);
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("pointerdown", onPointerDown);
+      document.removeEventListener("keydown", onKeyDown);
+    };
+  }, [open]);
+
+  return (
+    <div className={`job-filters-menu ${open ? "is-open" : ""}`} ref={rootRef}>
+      <button
+        className="job-filters-trigger ds-top-action"
+        type="button"
+        aria-label={`Filter jobs: ${label}`}
+        aria-haspopup="dialog"
+        aria-expanded={open}
+        onClick={() => setOpen((current) => !current)}
+      >
+        <SlidersHorizontal size={16} />
+        <span>{label}</span>
+        {activeCount > 0 && <em className="ds-pill">{activeCount}</em>}
+      </button>
+      {open && (
+        <div className="job-filters-popover" role="dialog" aria-label="Job filters">
+          <label className="ds-field">
+            <span className="ds-field__label">Work arrangement</span>
+            <select
+              className="ds-field__control"
+              value={workArrangement}
+              onChange={(event) => onWorkArrangementChange(event.target.value as JobWorkArrangement | "")}
+            >
+              <option value="">Any arrangement</option>
+              {JOB_WORK_ARRANGEMENTS.map((value) => <option key={value} value={value}>{formatJobOption(value)}</option>)}
+            </select>
+          </label>
+          <label className="ds-field">
+            <span className="ds-field__label">Employment type</span>
+            <select
+              className="ds-field__control"
+              value={employmentType}
+              onChange={(event) => onEmploymentTypeChange(event.target.value as JobEmploymentType | "")}
+            >
+              <option value="">Any employment type</option>
+              {JOB_EMPLOYMENT_TYPES.map((value) => <option key={value} value={value}>{formatJobOption(value)}</option>)}
+            </select>
+          </label>
+          {activeCount > 0 && (
+            <button className="ds-button" type="button" onClick={() => {
+              onWorkArrangementChange("");
+              onEmploymentTypeChange("");
+            }}>
+              Clear filters
+            </button>
+          )}
+        </div>
+      )}
     </div>
   );
 };
@@ -1051,6 +1142,7 @@ const CandidateDetailPanel = ({
 
 function App() {
   const [activeTab, setActiveTab] = useState<AppTab>("intake");
+  const [systemView, setSystemView] = useState<SystemView>("resume-files");
   const [adminView, setAdminView] = useState<AdminView>("setup");
   const [adminMenuExpanded, setAdminMenuExpanded] = useState(false);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -1089,6 +1181,9 @@ function App() {
   const [intakeVerificationStatus, setIntakeVerificationStatus] = useState<AsyncStatus>("idle");
   const [jobs, setJobs] = useState<JobPosting[]>([]);
   const [jobsStatus, setJobsStatus] = useState<AsyncStatus>("idle");
+  const [jobsMenuExpanded, setJobsMenuExpanded] = useState(true);
+  const [jobWorkArrangementFilter, setJobWorkArrangementFilter] = useState<JobWorkArrangement | "">("");
+  const [jobEmploymentTypeFilter, setJobEmploymentTypeFilter] = useState<JobEmploymentType | "">("");
   const [jobForm, setJobForm] = useState<JobPostingInput>(emptyJobPostingInput);
   const [editingJobId, setEditingJobId] = useState<string | null>(null);
   const [searchJobPostingId, setSearchJobPostingId] = useState("");
@@ -1126,13 +1221,20 @@ function App() {
   const isAnonymousGateVisible =
     !isAuthenticated &&
     (activeTab === "search" ||
+      activeTab === "system" ||
       activeTab === "admin" ||
       (activeTab === "intake" && !activeIntakeJob && (!requestedJobId || intakeJobStatus === "error")));
   const requiresCaptcha = !isAuthenticated;
   const openJobs = useMemo(
-    () => jobs.filter((job) => job.status === "open" && (isAdmin || !job.isInternal)),
-    [isAdmin, jobs]
+    () => jobs.filter((job) =>
+      job.status === "open" &&
+      (isAdmin || !job.isInternal) &&
+      (!jobWorkArrangementFilter || job.workArrangement === jobWorkArrangementFilter) &&
+      (!jobEmploymentTypeFilter || job.employmentType === jobEmploymentTypeFilter)
+    ),
+    [isAdmin, jobEmploymentTypeFilter, jobWorkArrangementFilter, jobs]
   );
+  const canReviewApplication = Boolean(activeIntakeJob && reviewFile && profile.fullName);
   const selectedSearchJob = jobs.find((job) => job.id === searchJobPostingId) ?? null;
   const scopeLabel = selectedSearchJob?.title || "All Candidates";
   const candidateScopeOptions = useMemo(
@@ -1624,9 +1726,11 @@ function App() {
   const paletteCommands = useMemo<PaletteCommand[]>(
     () =>
       [
-      { id: "go-intake", label: "Go to Resume Intake", hint: "Navigate", icon: UploadCloud, run: () => setActiveTab("intake") },
+      { id: "go-intake", label: "Go to Jobs", hint: "Navigate", icon: BriefcaseBusiness, run: () => setActiveTab("intake") },
       { id: "go-review", label: "Go to Candidate Review", hint: "Navigate", icon: UserRound, run: () => setActiveTab("review") },
-      { id: "go-search", label: "Go to Semantic Search", hint: "Navigate", icon: Search, run: () => setActiveTab("search") },
+      isAdmin
+        ? { id: "go-search", label: "Go to Candidate Search", hint: "Navigate", icon: Search, run: () => setActiveTab("search") }
+        : null,
       isAdmin
         ? { id: "go-admin", label: "Go to Admin Console", hint: "Navigate", icon: Settings, run: () => setActiveTab("admin") }
         : null,
@@ -1851,7 +1955,12 @@ function App() {
       setReviewFile(null);
       setSaveStatus("done");
       recordActivity("Candidate save", "done", "Candidate saved to Supabase.");
-      setActiveTab("search");
+      if (isAdmin) {
+        setActiveTab("search");
+      } else {
+        setActiveIntakeJob(null);
+        setActiveTab("intake");
+      }
     } catch (error) {
       setSaveStatus("error");
       const { message, ...meta } = getErrorActivity(error, "Save failed.");
@@ -2157,6 +2266,8 @@ function App() {
   const anonymousGate = !isAuthenticated
     ? activeTab === "search"
       ? { title: "Sign in to search candidates", body: "Candidate search and resume links are available to signed-in users." }
+      : activeTab === "system"
+        ? { title: "Sign in for system access", body: "System diagnostics are protected by your administrator account." }
       : activeTab === "admin"
         ? { title: "Sign in for admin access", body: "Admin configuration is protected by your account flag." }
         : activeTab === "intake" && !activeIntakeJob
@@ -2187,9 +2298,8 @@ function App() {
   return (
     <main className="app-shell">
       <section className={`workspace ${sidebarCollapsed ? "sidebar-collapsed" : ""}`}>
-        {!sidebarCollapsed && (
           <aside
-            className="ds-side-panel atlas-side-panel"
+            className={`ds-side-panel atlas-side-panel ${sidebarCollapsed ? "is-collapsed" : ""}`}
             data-ds-side-menu
             data-side-menu-theme="aligned"
             aria-label="Primary navigation"
@@ -2203,16 +2313,16 @@ function App() {
               <button
                 className="collapse-button ds-context-trigger"
                 type="button"
-                aria-label="Collapse sidebar"
-                onClick={() => setSidebarCollapsed(true)}
-                title="Collapse sidebar"
+                aria-label={sidebarCollapsed ? "Expand sidebar" : "Collapse sidebar"}
+                onClick={() => setSidebarCollapsed((collapsed) => !collapsed)}
+                title={sidebarCollapsed ? "Expand sidebar" : "Collapse sidebar"}
               >
-                <ChevronLeft size={16} />
+                {sidebarCollapsed ? <ChevronRight size={16} /> : <ChevronLeft size={16} />}
               </button>
             </header>
 
             <nav className="ds-side-nav atlas-side-nav" aria-label="Primary" data-ds-scrollbar>
-              <button className="sidebar-search atlas-side-search ds-top-action" type="button" onClick={() => setPaletteOpen(true)}>
+              <button className="sidebar-search atlas-side-search ds-top-action" type="button" aria-label="Quick search" title={sidebarCollapsed ? "Quick search" : undefined} onClick={() => setPaletteOpen(true)}>
                 <Search size={16} />
                 <span>Quick search...</span>
                 <kbd>Ctrl K</kbd>
@@ -2222,55 +2332,72 @@ function App() {
               <button
                 className={`ds-side-item ${activeTab === "intake" ? "is-active" : ""}`}
                 type="button"
+                aria-label="Jobs"
+                title={sidebarCollapsed ? "Jobs" : undefined}
+                aria-expanded={jobsMenuExpanded}
+                aria-controls="jobs-side-submenu"
                 aria-current={activeTab === "intake" ? "page" : undefined}
-                onClick={() => setActiveTab("intake")}
+                onClick={() => {
+                  setActiveTab("intake");
+                  setJobsMenuExpanded((expanded) => activeTab === "intake" ? !expanded : true);
+                }}
               >
                 <BriefcaseBusiness className="ds-side-icon" aria-hidden="true" />
                 <span className="ds-side-item-label">Jobs</span>
+                <i className="ds-side-chevron" aria-hidden="true" />
               </button>
-              <button
-                className={`ds-side-item ${activeTab === "review" ? "is-active" : ""}`}
-                type="button"
-                aria-current={activeTab === "review" ? "page" : undefined}
-                onClick={() => setActiveTab("review")}
+              <div
+                className="ds-side-submenu atlas-workflow-submenu"
+                id="jobs-side-submenu"
+                data-state={jobsMenuExpanded ? "expanded" : "collapsed"}
+                aria-hidden={!jobsMenuExpanded}
               >
-                <UserRound className="ds-side-icon" aria-hidden="true" />
-                <span className="ds-side-item-label">Review</span>
-              </button>
-              <button
-                className={`ds-side-item ${activeTab === "search" ? "is-active" : ""}`}
-                type="button"
-                aria-current={activeTab === "search" ? "page" : undefined}
-                onClick={() => setActiveTab("search")}
-              >
-                <Search className="ds-side-icon" aria-hidden="true" />
-                <span className="ds-side-item-label">Search</span>
-              </button>
-
-              <div className="ds-side-section-label">System</div>
-              <button className="ds-side-item" type="button">
-                <FileText className="ds-side-icon" aria-hidden="true" />
-                <span className="ds-side-item-label">Resume Files</span>
-              </button>
-              <button className="ds-side-item" type="button">
-                <Database className="ds-side-icon" aria-hidden="true" />
-                <span className="ds-side-item-label">Vector Store</span>
-              </button>
-              <button className="ds-side-item" type="button">
-                <ShieldCheck className="ds-side-icon" aria-hidden="true" />
-                <span className="ds-side-item-label">API Health</span>
-              </button>
+                <button
+                  className={`ds-side-subitem ${activeTab === "review" ? "is-active" : ""}`}
+                  type="button"
+                  aria-current={activeTab === "review" ? "page" : undefined}
+                  onClick={() => {
+                    setActiveTab("review");
+                    setJobsMenuExpanded(true);
+                  }}
+                >
+                  <span className="ds-side-subitem-label">Review application</span>
+                </button>
+              </div>
 
               {isAdmin && (
                 <>
+                  <div className="ds-side-section-label">System</div>
+                  <button className={`ds-side-item ${activeTab === "search" ? "is-active" : ""}`} type="button" aria-label="Candidate Search" title={sidebarCollapsed ? "Candidate Search" : undefined} aria-current={activeTab === "search" ? "page" : undefined} onClick={() => setActiveTab("search")}>
+                    <Search className="ds-side-icon" aria-hidden="true" />
+                    <span className="ds-side-item-label">Candidate Search</span>
+                  </button>
+                  <button className={`ds-side-item ${activeTab === "system" && systemView === "resume-files" ? "is-active" : ""}`} type="button" aria-label="Resume Files" title={sidebarCollapsed ? "Resume Files" : undefined} onClick={() => { setActiveTab("system"); setSystemView("resume-files"); }}>
+                    <FileText className="ds-side-icon" aria-hidden="true" />
+                    <span className="ds-side-item-label">Resume Files</span>
+                  </button>
+                  <button className={`ds-side-item ${activeTab === "system" && systemView === "vector-store" ? "is-active" : ""}`} type="button" aria-label="Vector Store" title={sidebarCollapsed ? "Vector Store" : undefined} onClick={() => { setActiveTab("system"); setSystemView("vector-store"); }}>
+                    <Database className="ds-side-icon" aria-hidden="true" />
+                    <span className="ds-side-item-label">Vector Store</span>
+                  </button>
+                  <button className={`ds-side-item ${activeTab === "system" && systemView === "api-health" ? "is-active" : ""}`} type="button" aria-label="API Health" title={sidebarCollapsed ? "API Health" : undefined} onClick={() => { setActiveTab("system"); setSystemView("api-health"); }}>
+                    <ShieldCheck className="ds-side-icon" aria-hidden="true" />
+                    <span className="ds-side-item-label">API Health</span>
+                  </button>
                   <button
                     className={`ds-side-item ${activeTab === "admin" ? "is-active" : ""}`}
                     type="button"
+                    aria-label="Admin Console"
+                    title={sidebarCollapsed ? "Admin Console" : undefined}
                     data-ds-side-toggle
                     aria-expanded={adminMenuExpanded}
                     aria-controls="admin-side-submenu"
                     aria-current={activeTab === "admin" ? "page" : undefined}
                     onClick={() => {
+                      if (sidebarCollapsed) {
+                        setSidebarCollapsed(false);
+                        return;
+                      }
                       if (activeTab === "admin") {
                         setAdminMenuExpanded((expanded) => !expanded);
                         return;
@@ -2388,6 +2515,7 @@ function App() {
                   <button
                     className="ds-side-account"
                     type="button"
+                    aria-label={`Manage account for ${currentUser.fullName || currentUser.email}`}
                     aria-haspopup="menu"
                     aria-expanded={accountMenuOpen}
                     aria-controls="atlas-account-menu"
@@ -2453,40 +2581,40 @@ function App() {
               )}
             </footer>
           </aside>
-        )}
 
         <section className="content" data-ds-scrollbar>
           <header className="dashboard-header ds-bar">
             <div className="header-left">
               {sidebarCollapsed && (
-                <button
-                  className="expand-button ds-context-trigger"
-                  type="button"
-                  aria-label="Expand sidebar"
-                  onClick={() => setSidebarCollapsed(false)}
-                  title="Expand sidebar"
-                >
+                <button className="mobile-sidebar-expand ds-context-trigger" type="button" aria-label="Expand sidebar" onClick={() => setSidebarCollapsed(false)}>
                   <ChevronRight size={16} />
                 </button>
               )}
-              <SelectMenu
-                id="header-candidate-scope-menu"
-                value={searchJobPostingId}
-                options={candidateScopeOptions}
-                onChange={(nextValue) => {
-                  setActiveTab("search");
-                  handleCandidateScopeChange(nextValue);
-                }}
-                className="scope-switch-menu"
-                triggerClassName="scope-switch ds-top-action"
-                triggerContent={
-                  <>
-                    <span>{scopeLabel}</span>
-                    <ChevronsUpDown size={16} />
-                  </>
-                }
-                ariaLabel={`Candidate scope: ${scopeLabel}`}
-              />
+              {activeTab === "intake" && !activeIntakeJob && (
+                <JobFiltersMenu
+                  workArrangement={jobWorkArrangementFilter}
+                  employmentType={jobEmploymentTypeFilter}
+                  onWorkArrangementChange={setJobWorkArrangementFilter}
+                  onEmploymentTypeChange={setJobEmploymentTypeFilter}
+                />
+              )}
+              {activeTab === "search" && isAdmin && (
+                <SelectMenu
+                  id="header-candidate-scope-menu"
+                  value={searchJobPostingId}
+                  options={candidateScopeOptions}
+                  onChange={handleCandidateScopeChange}
+                  className="scope-switch-menu"
+                  triggerClassName="scope-switch ds-top-action"
+                  triggerContent={
+                    <>
+                      <span>{scopeLabel}</span>
+                      <ChevronsUpDown size={16} />
+                    </>
+                  }
+                  ariaLabel={`Candidate scope: ${scopeLabel}`}
+                />
+              )}
             </div>
             <strong>{tabLabels[activeTab]}</strong>
             <div className="header-actions ds-bar__group">
@@ -2499,7 +2627,7 @@ function App() {
             </div>
           </header>
 
-          {activeTab !== "intake" && <section className="command-bar ds-bar" aria-label="Workspace actions">
+          {activeTab === "search" && isAdmin && <section className="command-bar ds-bar" aria-label="Workspace actions">
             <label className="global-search ds-control-shell">
               <Search size={16} />
               <input
@@ -2826,7 +2954,21 @@ function App() {
             </section>
           )}
 
-          {activeTab === "review" && (
+          {activeTab === "review" && !canReviewApplication && (
+            <section className="review-required-state">
+              <div className="panel ds-panel">
+                <BriefcaseBusiness aria-hidden="true" />
+                <h2>Submit a job application first</h2>
+                <p>Choose an open position and upload your resume before reviewing your application profile.</p>
+                <button className="ds-button ds-button--primary" type="button" onClick={() => setActiveTab("intake")}>
+                  <span>Browse open jobs</span>
+                  <ChevronRight size={16} />
+                </button>
+              </div>
+            </section>
+          )}
+
+          {activeTab === "review" && canReviewApplication && (
             <section className="review-layout">
               <div className="panel review-panel ds-panel">
                 <div className="panel-heading sticky-panel-heading ds-panel__header">
@@ -3152,7 +3294,7 @@ function App() {
             </section>
           )}
 
-          {activeTab === "search" && isAuthenticated && (
+          {activeTab === "search" && isAuthenticated && isAdmin && (
             <section className="search-layout">
               <div className="panel search-panel ds-panel">
                 <div className="panel-heading ds-panel__header">
@@ -3258,6 +3400,16 @@ function App() {
           )}
 
           {activeTab === "admin" && isAuthenticated && !isAdmin && <AdminGate onBack={() => setActiveTab("intake")} />}
+
+          {activeTab === "search" && isAuthenticated && !isAdmin && <AdminGate onBack={() => setActiveTab("intake")} />}
+
+          {activeTab === "system" && isAuthenticated && !isAdmin && <AdminGate onBack={() => setActiveTab("intake")} />}
+
+          {activeTab === "system" && isAdmin && (
+            <div className="system-layout">
+              <SystemWorkspace view={systemView} />
+            </div>
+          )}
 
           {activeTab === "admin" && isAdmin && (
             <section className="admin-layout">

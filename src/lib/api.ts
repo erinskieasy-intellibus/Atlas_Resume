@@ -204,6 +204,24 @@ export interface BulkPipelineSnapshot {
   generatedAt: string;
 }
 
+export type SystemView = "resume-files" | "vector-store" | "api-health";
+
+export interface SystemResumeFile {
+  id: string;
+  full_name: string | null;
+  resume_file_name: string | null;
+  resume_path: string | null;
+  resume_mime_type: string | null;
+  resume_size: number | null;
+  created_at: string;
+  job_postings?: { title?: string } | null;
+}
+
+export type SystemViewResponse =
+  | { view: "resume-files"; files: SystemResumeFile[]; page: number; pageSize: number; total: number; generatedAt: string }
+  | { view: "vector-store"; vectors: { candidates: number; embedded: number; missing: number; pending: number; failed: number; model: string; dimensions: number }; generatedAt: string }
+  | { view: "api-health"; health: { ok: boolean; runtime: string; latencyMs: number; checks: Array<{ name: string; ok: boolean; detail: string }> }; generatedAt: string };
+
 export interface BulkCliToken {
   id: string; name: string; token_prefix: string; created_at: string; expires_at: string | null; last_used_at: string | null; revoked_at: string | null;
 }
@@ -465,6 +483,11 @@ export const fetchBulkImportDetail = async (importId: string, page = 1, status =
 
 export const fetchBulkPipeline = async (): Promise<BulkPipelineSnapshot> =>
   readJson(await fetch("/api/admin/bulk-pipeline", { credentials: "same-origin" }));
+
+export const fetchSystemView = async (view: SystemView, page = 1): Promise<SystemViewResponse> => {
+  const params = new URLSearchParams({ view, page: String(page) });
+  return readJson(await fetch(`/api/admin/system?${params}`, { credentials: "same-origin" }));
+};
 
 export const updateBulkPipelineSettings = async (settings: Partial<BulkPipelineSettings>): Promise<{ settings: BulkPipelineSettings; applied: boolean }> =>
   readJson(await fetch("/api/admin/bulk-pipeline", {
